@@ -112,6 +112,11 @@ def evaluate(trace_id, *, symbol, asset_type, side, entry, stop, target, size,
     share = 100 * size.notional / cap
     rule("size of one trade", share <= L["max_position_pct"] * 1.02,
          f"{share:.1f}% of capital", L["max_position_pct"], round(share, 2))
+    # a size of zero is already refused, with its reason, under "position size"
+    least = L["min_position_value"]
+    rule("smallest trade", size.qty <= 0 or size.notional >= least - 1e-9,
+         f"worth {size.notional:.4f}, the least is {least:.2f}", least,
+         round(size.notional, 4))
     margin = size.margin + ctx.used_margin
     rule("margin", margin <= ctx.equity + 1e-6,
          f"{margin:.2f} needed of {ctx.equity:.2f}")

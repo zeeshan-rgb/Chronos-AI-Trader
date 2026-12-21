@@ -83,6 +83,18 @@ class Risk(unittest.TestCase):
         self.assertTrue(_pass(judge(size=sized(position=3340))))
         self.assertFalse(_pass(judge(size=sized(position=3400))))
 
+    def test_a_trade_under_ten_cents_is_skipped(self):
+        def ok(value):
+            r = judge(size=sized(position=value))
+            return r.verdict, next(x["ok"] for x in r.rules if x["rule"] == "smallest trade")
+        self.assertEqual(ok(0.09), ("BLOCK", False))
+        self.assertEqual(ok(0.10), ("PASS", True))
+        self.assertEqual(ok(0.11), ("PASS", True))
+        # no size at all is reported once, not twice
+        r = judge(size=sized(position=0))
+        self.assertEqual(r.verdict, "BLOCK")
+        self.assertNotIn("smallest trade", "; ".join(r.reasons))
+
     def test_pass(self):
         r = judge()
         self.assertEqual((r.verdict, r.reasons), ("PASS", []))

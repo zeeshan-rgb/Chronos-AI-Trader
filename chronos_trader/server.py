@@ -593,7 +593,7 @@ def dashboard(request: Request):
 
 @app.get("/static/{name}")
 def static(name: str):
-    if not re.fullmatch(r"[a-z_]+\.(js|css)", name) or not (UI_DIR / name).is_file():
+    if not re.fullmatch(r"[a-z_]+\.(js|css)|guide\.html", name) or not (UI_DIR / name).is_file():
         return JSONResponse({"error": "not found"}, status_code=404)
     return FileResponse(UI_DIR / name, headers={"Cache-Control": "no-cache"})
 

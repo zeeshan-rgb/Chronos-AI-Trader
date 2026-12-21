@@ -125,6 +125,7 @@ class Auth(unittest.TestCase):
         c = client()
         for name in ("..%2fserver.py", "index.html", "nothing.js"):
             self.assertEqual(c.get(f"/static/{name}").status_code, 404, name)
+        self.assertIn("user guide", c.get("/static/guide.html").text)
 
     def test_security_headers(self):
         h = client().get("/login").headers

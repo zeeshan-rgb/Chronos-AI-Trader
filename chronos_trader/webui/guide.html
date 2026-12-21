@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chronos user guide</title>
+<style>
+:root{--bg:#05080d;--panel:#0b1424;--line:#1c2f4d;--txt:#dbe8f7;--dim:#9db3cf;--cyan:#37c8f5;--gold:#f5b83d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.6 system-ui,'Segoe UI',sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:28px;margin:0 0 4px}
+h2{font-size:20px;color:var(--cyan);margin:38px 0 8px;scroll-margin-top:12px}
+p{margin:8px 0;max-width:70ch}
+.lead{color:var(--dim)}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
+nav a{color:var(--cyan);border:1px solid var(--line);border-radius:4px;padding:4px 10px;text-decoration:none;font-size:14px}
+nav a:hover,nav a:focus{border-color:var(--cyan)}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin:10px 0}
+th,td{text-align:left;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-weight:600;font-size:14px}
+td:first-child{width:210px;font-weight:600;color:var(--gold)}
+ol,ul{padding-left:22px;max-width:70ch}li{margin:5px 0}
+h3{font-size:18px;margin:34px 0 4px;scroll-margin-top:12px}
+td a,p a{color:var(--cyan)}
+#up{position:fixed;right:16px;bottom:16px;background:var(--panel);color:var(--cyan);border:1px solid var(--line);border-radius:4px;padding:6px 12px;text-decoration:none;font-size:14px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 16px;margin:14px 0}
+@media(max-width:600px){td:first-child{width:38%}th,td{padding-right:10px}}
+</style></head><body><main>
+<h1>Chronos user guide</h1>
+<p class="lead">Chronos watches markets, finds possible trades, checks the risk and practises with pretend
+money. It is a learning tool. It does not promise a profit.</p>
+<nav><a href="#day">Each day</a><a href="#words">Words</a><a href="#top">Top numbers</a>
+<a href="#set">Settings</a><a href="#tabs">Every screen</a><a href="#setups">13 setups</a><a href="#names">Market names</a><a href="#story">One trade</a><a href="#care">Be careful</a></nav>
+
+<h2 id="day">What to do each day</h2>
+<ol>
+<li>Open a Command Prompt, type <b>chronos start</b> and leave that window open.</li>
+<li>Tick <b>AUTO-TRADE (PAPER)</b>. It switches off every time Chronos restarts.</li>
+<li>Once or twice a day, look at <b>Trade Journal</b> for results and <b>Portfolio Performance</b> for open trades.</li>
+<li>To stop, press <b>Ctrl+C</b> in the Command Prompt window.</li>
+</ol>
+
+<h2 id="words">Six words to know</h2>
+<div class="wrap"><table>
+<tr><th>Word</th><th>Simple meaning</th></tr>
+<tr><td>Paper trade</td><td>A practice trade with pretend money, like a flight simulator for a pilot.</td></tr>
+<tr><td>BUY</td><td>You earn if the price goes up. Buy a phone for $100, sell it for $120.</td></tr>
+<tr><td>SELL</td><td>You earn if the price goes down. Borrow a phone, sell it for $120, buy one back for $100 and return it. You keep $20.</td></tr>
+<tr><td>Target</td><td>The price where Chronos takes the profit and closes.</td></tr>
+<tr><td>Stop</td><td>The price where Chronos gives up to keep the loss small, like a fuse that cuts the power. In a sudden jump the loss can be bigger.</td></tr>
+<tr><td>R</td><td>The result compared with what you risked. Risk $20 and win $40: +2R. Risk $20 and lose it: -1R.</td></tr>
+</table></div>
+
+<h2 id="top">The numbers at the top</h2>
+<div class="wrap"><table>
+<tr><th>Number</th><th>What it tells you</th></tr>
+<tr><td>Balance</td><td>Pretend money, counting finished trades only.</td></tr>
+<tr><td>Equity</td><td>Balance plus what the open trades are worth right now.</td></tr>
+<tr><td>Open PnL</td><td>Profit or loss of the open trades. +2.58 means $2.58 up, but it can still change.</td></tr>
+<tr><td>Positions</td><td>How many trades are open now.</td></tr>
+<tr><td>Signals</td><td>Trade ideas from the AI Council that are waiting. 0 is normal.</td></tr>
+<tr><td>Chronos</td><td>How many past examples Chronos's own model has learned from. It is a count, not a score.</td></tr>
+<tr><td>Accuracy</td><td>How often that model guessed the direction right. Tossing a coin gives 50%, so 48.8% is no better than a coin.</td></tr>
+<tr><td>Mkts open</td><td>71/84 means 71 of your 84 markets are open now. Like shops, they have opening hours; crypto never closes.</td></tr>
+<tr><td>Trading with</td><td>FULL means the whole balance may be used. Otherwise it shows the amount from My Capital.</td></tr>
+</table></div>
+
+<h2 id="set">The settings row</h2>
+<div class="wrap"><table>
+<tr><th>Setting</th><th>What it does</th><th>Suggested</th></tr>
+<tr><td>Layout</td><td>How many charts you see. Only changes the view.</td><td>Any</td></tr>
+<tr><td>Bot TF</td><td>Candle size that Chronos trades on. 5m means each candle on the chart is 5 minutes.</td><td>5m</td></tr>
+<tr><td>Perf</td><td>How hard the PC works. MAX scans fastest but runs hotter. ECO is slower and cooler.</td><td>ECO on a laptop</td></tr>
+<tr><td>Auto-trade</td><td>Lets Chronos open paper trades by itself. It never uses real money.</td><td>On, for the test</td></tr>
+<tr><td>Conf</td><td>How sure the AI Council must be before it shows a signal.</td><td>65</td></tr>
+<tr><td>Auto&ge;</td><td>How sure the council must be before its signal is traded automatically. Scanner setups do not use this; they have their own score.</td><td>75</td></tr>
+<tr><td>Risk%</td><td>The most one trade may lose at its stop. 1% of $10,000 is $100. Often it is less, because one trade may use only a third of the account.</td><td>1 or lower</td></tr>
+<tr><td>My capital</td><td>Pretend you only have this much. Type 1000 and press SET: trades are sized for $1,000. Empty means the full balance.</td><td>Empty</td></tr>
+<tr><td>Keys</td><td>Where you paste keys such as Groq. Treat a key like a house key and never share a picture of it.</td><td></td></tr>
+</table></div>
+
+<h2 id="tabs">Every screen, explained</h2>
+<p>Pick the screen you are looking at. You do not need to read them all.</p>
+<nav aria-label="Screens"><a href="#terminal">Terminal</a><a href="#scanner">Market Scanner</a><a href="#candidates">Trade Candidates</a><a href="#entry">Entry Monitor</a><a href="#exit">Exit Planner</a><a href="#time">Time Machine</a><a href="#risk">Risk Dashboard</a><a href="#size">Position Sizing</a><a href="#approval">Order Approval</a><a href="#history">History</a><a href="#execution">Execution Monitor</a><a href="#alerts">Intelligent Alerts</a><a href="#strategies">Strategy Analytics</a><a href="#council">AI Council Intelligence</a><a href="#portfolio">Portfolio Performance</a><a href="#journal">Trade Journal</a></nav>
+<p><b>Halt trading</b>, at the top right, is the emergency brake. It stops new trades. Open trades keep their stops and targets.</p>
+<h3 id="terminal">Terminal: the main screen</h3>
+<p>Charts are at the top. Below them are three columns.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Chart</td><td>Each small bar is a candle: the price over 5 minutes. Green means the price rose in that time, red means it fell. Times are in UTC, not your local time.</td></tr>
+<tr><td>% beside the price</td><td>How much the price changed across the whole chart, often several days.</td></tr>
+<tr><td>UP 17 / DOWN 46</td><td>What the AI Council thinks, and how sure it is out of 100. DOWN 46 means "probably down, but not very sure".</td></tr>
+<tr><td>Market Watch</td><td>Your list of markets. A tick means Chronos analyses that market.</td></tr>
+<tr><td>All / None / Apply Selection</td><td>Tick everything, untick everything, then press Apply Selection to save your choice.</td></tr>
+<tr><td>Final Trade Setup</td><td>The one idea the council likes most right now. WATCH means it is not strong enough to trade. READY means you may prepare it.</td></tr>
+<tr><td>Entry, TP, SL</td><td>The price to start at, the target (take profit) and the stop (stop loss).</td></tr>
+<tr><td>R:R 2.5</td><td>Reward compared with risk. The possible win is 2.5 times the possible loss.</td></tr>
+<tr><td>HTF 30m trend confirms</td><td>The bigger picture, on 30-minute candles, points the same way.</td></tr>
+<tr><td>Armed / scanned</td><td>Armed: signals waiting now. Scanned: signals found since Chronos started.</td></tr>
+<tr><td>Open Positions</td><td>Trades running now, with profit or loss. The red &times; closes that trade.</td></tr>
+<tr><td>BE beside a stop</td><td>Break even. The stop was moved to the starting price, so this trade should no longer lose much.</td></tr>
+<tr><td>AI Council, ASK</td><td>Pick a market and press ASK. Every member votes, including Groq and Qwen.</td></tr>
+<tr><td>Chronos Activity</td><td>A live diary of what Chronos is doing. SKIP means it left a market out, usually because the price data was old.</td></tr>
+<tr><td>1123t &middot; 259s &middot; 0ai</td><td>1,123 price updates, 259 council checks and 0 questions sent to online AIs by the scanner.</td></tr>
+<tr><td>Sessions</td><td>Which markets are open. A green dot means open.</td></tr>
+<tr><td>News Wire</td><td>Headlines. Green sounds good for prices, red sounds bad, white is neutral.</td></tr>
+<tr><td>Backtest: Run / Tune</td><td>Run tests the council on past prices. Tune uses the improved settings, only if they also worked on prices they had not seen.</td></tr>
+</table></div>
+<div class="box"><b>Example.</b> XRPUSDT started with 2.86 coins. The price moved the right way, so Chronos sold half for a small profit, kept 1.43 coins and moved the stop to the starting price. That is why it shows "BE".</div>
+<h3 id="scanner">Market Scanner: the search</h3>
+<p>Like a guard walking past 84 shops and noting anything interesting. It never trades by itself.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Scan now</td><td>Search again now. Chronos also does this by itself.</td></tr>
+<tr><td>Last scan</td><td>When the last search finished. "Running" means it is searching now.</td></tr>
+<tr><td>Markets checked</td><td>How many markets this search has looked at.</td></tr>
+<tr><td>New setups</td><td>Ideas found in this search. 0 is normal.</td></tr>
+<tr><td>Waiting</td><td>Ideas that still need to be confirmed.</td></tr>
+<tr><td>Confirmed</td><td>Ideas that passed the second look.</td></tr>
+<tr><td>Skipped markets</td><td>Markets left out, mostly because they are closed. Click to see why.</td></tr>
+<tr><td>Market</td><td>The name and type. See <a href="#names">market names</a>.</td></tr>
+<tr><td>Price</td><td>The latest price.</td></tr>
+<tr><td>Change, 60 candles</td><td>How far the price moved over the last 60 candles. With 5-minute candles, that is 5 hours of trading.</td></tr>
+<tr><td>Source</td><td>Where the price comes from: Binance for crypto, Yahoo for most others.</td></tr>
+<tr><td>Updated</td><td>How old the price is.</td></tr>
+<tr><td>Open / closed</td><td>Whether that market is trading now.</td></tr>
+<tr><td>Active setups</td><td>How many ideas Chronos has for this market now.</td></tr>
+<tr><td>Chart</td><td>Opens a big chart.</td></tr>
+</table></div>
+
+<h3 id="candidates">Trade Candidates: the shortlist</h3>
+<p>Every idea the search found, like houses you saved online. You have not bought any of them.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Market</td><td>BUY or SELL, the market and the candle size.</td></tr>
+<tr><td>Setup</td><td>The kind of idea, with the reason below it. See <a href="#setups">the 13 setups</a>.</td></tr>
+<tr><td>Score</td><td>How tidy the idea looks, from 0 to 100. Use it to compare ideas. It is <b>not</b> the chance of winning.</td></tr>
+<tr><td>Entry / stop / target</td><td>White: start price. Red: give-up price. Green: profit price.</td></tr>
+<tr><td>Potential</td><td>Found, but not confirmed yet.</td></tr>
+<tr><td>Confirmed</td><td>Passed the second look. It may become a trade.</td></tr>
+<tr><td>Triggered</td><td>It became a trade.</td></tr>
+<tr><td>Expired</td><td>Nothing happened in time, so it was dropped.</td></tr>
+<tr><td>Invalidated</td><td>The price went the wrong way, so the idea is no longer good.</td></tr>
+<tr><td>Found</td><td>How long ago it was found.</td></tr>
+<tr><td>Prepare order</td><td>Appears on confirmed ideas. It makes an order for you to review and does not trade yet.</td></tr>
+<tr><td>History</td><td>Shows everything that happened to this idea, step by step.</td></tr>
+</table></div>
+<div class="box"><b>Example.</b> BUY UBER, 60.38 / 59.9556 / 60.9742. Buy at $60.38, give up at $59.96, take the profit at $60.97. You risk 42 cents a share to win 59 cents.</div>
+<h3 id="entry">Entry Monitor: the second look</h3>
+<p>Chronos does not jump at the first sign. It waits for the next candle to finish, like waiting to see that rain has really stopped before going out.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Price</td><td>The price when it was last checked.</td></tr>
+<tr><td>Level</td><td>The important price for this idea. It must hold for the idea to stay good.</td></tr>
+<tr><td>Expires</td><td>The idea is dropped if it is not confirmed by this time. That is four candles, or 20 minutes on 5m.</td></tr>
+<tr><td>Waiting for the next check</td><td>The next candle has not finished yet. You do not need to do anything.</td></tr>
+<tr><td>&#10004; and &#10006; lines</td><td>The checks that passed or failed.</td></tr>
+</table></div>
+
+<h3 id="exit">Exit Planner: choose your own way out</h3>
+<p>Only for trades you prepare yourself. You can ignore it while auto-trade is on. Empty fields use the plan Chronos made.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Confirmed setup</td><td>Pick an idea. It is empty when nothing is confirmed.</td></tr>
+<tr><td>Stop rule</td><td>How to set the stop. <b>From the setup</b>: Chronos decides. <b>ATR multiple</b>: based on how much the price usually moves. <b>Percent</b>: for example 1% away. <b>Exact price</b>: you type it.</td></tr>
+<tr><td>Stop value</td><td>The number for that rule, such as 1 for 1%.</td></tr>
+<tr><td>Target in R</td><td>How much to aim for. 2 means twice what you risk.</td></tr>
+<tr><td>Time limit, minutes</td><td>Close the trade after this time, whatever happens.</td></tr>
+<tr><td>Prepare order</td><td>Makes the order and opens Order Approval. It does not trade yet.</td></tr>
+<tr><td>Open positions table</td><td>Below the form: the stop, target and closing time of each open trade.</td></tr>
+</table></div>
+
+<h3 id="time">Time Machine: practise on the past</h3>
+<p>It asks "what if Chronos had traded this market in the past?" The normal values are fine: just pick a market and press Run study.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Market, Timeframe</td><td>What to test and the candle size.</td></tr>
+<tr><td>Candles</td><td>How much history to use. 2,500 candles of 15 minutes is about 26 days of trading.</td></tr>
+<tr><td>Runs</td><td>How many times to shuffle the results, like dealing the same cards 10,000 times to see good and bad luck.</td></tr>
+<tr><td>Seed</td><td>The starting number for the shuffle. The same seed gives the same answer again.</td></tr>
+<tr><td>Risk per trade %</td><td>How much of the account each pretend trade risks.</td></tr>
+<tr><td>Missed winners %</td><td>Pretend you missed some winning trades. It is a tougher test.</td></tr>
+<tr><td>Extra cost, R</td><td>Pretend trading costs more. Also a tougher test.</td></tr>
+<tr><td>Run study</td><td>Starts the test. It usually takes under a minute.</td></tr>
+<tr><td>Simulate setup</td><td>Tests one idea from today: how often would the target come before the stop?</td></tr>
+<tr><td>Average result</td><td>The most important answer. Above 0R made money after costs, below 0R lost money.</td></tr>
+<tr><td>Walk-forward</td><td>Picks the best strategies from older prices, then tests them on newer ones. This shows if they were good or just lucky.</td></tr>
+</table></div>
+
+<h3 id="risk">Risk Dashboard: the safety gauges</h3>
+<p>Each bar is like a fuel gauge. When one is full, Chronos stops opening new trades.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Capital used for sizing</td><td>The money Chronos uses to decide how big a trade is.</td></tr>
+<tr><td>Risk per trade</td><td>The most one trade may lose at its stop.</td></tr>
+<tr><td>Lost today, 0% of 3%</td><td>After losing 3% in a day, there are no new trades that day.</td></tr>
+<tr><td>Lost this week, of 6%</td><td>The same, for the week.</td></tr>
+<tr><td>Open risk, 0.40% of 5%</td><td>If every open trade hit its stop now, you would lose 0.40%.</td></tr>
+<tr><td>Exposure, 1.06x of 2x</td><td>The total size of all open trades. 1x means as big as your whole account.</td></tr>
+<tr><td>Open positions, 5 of 6</td><td>5 trades are open and 6 is the most allowed.</td></tr>
+<tr><td>Losses in a row, 1 of 5</td><td>After 5 losses in a row, Chronos rests until you reset it.</td></tr>
+<tr><td>ok / close / reached</td><td>Fine, nearly full, or full. Here "close" means "near the limit".</td></tr>
+<tr><td>Reset losing streak</td><td>Sets losses in a row back to 0. Use it only after looking at why it lost.</td></tr>
+<tr><td>Currency lean</td><td>Whether your forex trades all bet on the same currency. "AUD: net sold (1)" means one trade gains if the Australian dollar falls.</td></tr>
+<tr><td>Waiting after a loss</td><td>Markets on a 45-minute break after a losing trade.</td></tr>
+</table></div>
+
+<h3 id="size">Position Sizing: the calculator</h3>
+<p>It answers "how much should I buy?" It never places a trade.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Market, Side</td><td>What you want to trade, and BUY or SELL.</td></tr>
+<tr><td>Entry</td><td>The price you would start at.</td></tr>
+<tr><td>Stop</td><td>The price where you would give up. For BUY it is below the entry, for SELL it is above.</td></tr>
+<tr><td>Target</td><td>Where you would take the profit. You can leave it empty.</td></tr>
+<tr><td>Risk %</td><td>How much of the account you would risk. You can leave it empty.</td></tr>
+<tr><td>Calculate</td><td>Shows the size, the possible loss, and whether the safety rules would allow it.</td></tr>
+</table></div>
+<div class="box"><b>Example.</b> BUY BTCUSDT, entry 45000, stop 44500. You lose $500 for each whole Bitcoin if it goes wrong. With $10,000 and nothing else open, Chronos suggests about 0.07 Bitcoin, because one trade may use only a third of the account.</div>
+<h3 id="approval">Order Approval: the final yes or no</h3>
+<p>Like the checkout page of a shop. Nothing is bought until you press Approve.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Yellow box</td><td>Why the order was blocked.</td></tr>
+<tr><td>Quantity</td><td>How many units.</td></tr>
+<tr><td>Loss at the stop, costs in</td><td>What you would lose if it goes wrong, fees included.</td></tr>
+<tr><td>Price now, costs in</td><td>The price you would really get.</td></tr>
+<tr><td>Accepted price range</td><td>If the price leaves this range, the order is cancelled.</td></tr>
+<tr><td>Position value</td><td>The full size of the trade in dollars.</td></tr>
+<tr><td>Size limited by</td><td>Which rule set the size. "Free margin" means there was not much free money left.</td></tr>
+<tr><td>Takes 50% off at 0.7R</td><td>Sells half when the profit reaches 0.7 times the risk, then moves the stop to the starting price. "Trails" means the stop follows the price to protect the profit.</td></tr>
+<tr><td>Risk check: 17 of 20 rules</td><td>17 rules passed and 3 failed. Even one failure blocks the trade. Click to read them all.</td></tr>
+<tr><td>Approve / Decline</td><td>Place the paper trade, or throw it away. Blocked orders have no Approve button.</td></tr>
+</table></div>
+<div class="box"><b>Example.</b> SELL DOGEUSDT was blocked for three reasons. The possible win was only 0.68 times the possible loss. A DOGE trade was already open. And there would be 3 similar crypto trades, which is too many of one kind.</div>
+<h3 id="history">History: the story of one trade</h3>
+<p>Press any History button to see each step with its time.</p>
+<div class="wrap"><table>
+<tr><th>Stage</th><th>What happened</th></tr>
+<tr><td>candidate</td><td>The idea was found.</td></tr>
+<tr><td>entry</td><td>The next candle confirmed or cancelled it.</td></tr>
+<tr><td>time machine</td><td>It was tested against past prices. For information only.</td></tr>
+<tr><td>risk</td><td>The safety rules said PASS or BLOCK.</td></tr>
+<tr><td>ticket</td><td>The order was made, or blocked.</td></tr>
+<tr><td>approval, execution</td><td>Someone said yes, and the trade was placed.</td></tr>
+</table></div>
+
+<h3 id="execution">Execution Monitor: every order</h3>
+<p>Like the order list of an online shop: placed, refused or finished.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Updated</td><td>When it last changed.</td></tr>
+<tr><td>Order</td><td>BUY or SELL, and the market.</td></tr>
+<tr><td>Where</td><td>Paper means pretend money.</td></tr>
+<tr><td>State</td><td><b>Filled</b>: the trade opened. <b>Blocked</b>: a safety rule refused it. <b>Closed</b>: the trade is finished.</td></tr>
+<tr><td>Quantity</td><td>How many units. 0 means nothing was traded.</td></tr>
+<tr><td>Asked</td><td>The price Chronos wanted.</td></tr>
+<tr><td>Filled</td><td>The price it got. "--" means it did not trade.</td></tr>
+<tr><td>Note</td><td>Why it was blocked.</td></tr>
+<tr><td>Compare with positions</td><td>Checks that the orders and the open trades match.</td></tr>
+</table></div>
+<p>The most common notes:</p><div class="wrap"><table><tr><th>Note</th><th>Simple meaning</th></tr>
+<tr><td>Over the free margin</td><td>Not enough free money. Other trades are using it.</td></tr>
+<tr><td>Reward to risk</td><td>The possible win is too small for the possible loss.</td></tr>
+<tr><td>One position per symbol</td><td>That market already has an open trade.</td></tr>
+<tr><td>Correlation</td><td>Too many similar trades, like putting all your eggs in one basket.</td></tr>
+<tr><td>Smallest trade</td><td>The trade was worth less than 10 cents, so it was skipped.</td></tr>
+<tr><td>Risk per trade: 0.00%</td><td>The size came out as zero, so there was nothing to trade.</td></tr></table></div>
+<h3 id="alerts">Intelligent Alerts: messages and price alarms</h3>
+<p>The number on the tab counts unread messages. Most are only for information.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Market, above / below, Level</td><td>Set an alarm. For example: BTCUSDT, above, 46000.</td></tr>
+<tr><td>Add price alert</td><td>Saves the alarm. It rings once and is then removed.</td></tr>
+<tr><td>Mark all read</td><td>Clears the "new" labels.</td></tr>
+<tr><td>candidate</td><td>A strong idea was found.</td></tr>
+<tr><td>entry confirmed</td><td>An idea passed the second look.</td></tr>
+<tr><td>entry expired</td><td>An idea was dropped.</td></tr>
+<tr><td>blocked</td><td>A safety rule refused a trade.</td></tr>
+<tr><td>stop near</td><td>An open trade is close to its give-up price.</td></tr>
+<tr><td>position closed</td><td>A trade finished.</td></tr>
+<tr><td>market close, news</td><td>The market is closing soon, or big news is due, while you have a trade open.</td></tr>
+<tr><td>daily limit, emergency halt</td><td>Trading stopped for safety. Read these.</td></tr>
+<tr><td>execution failure, reconcile</td><td>Something did not match or an order failed. Read these too.</td></tr>
+</table></div>
+
+<h3 id="strategies">Strategy Analytics: what works</h3>
+<p>A school report for each kind of trade. It is not useful until about 30 trades have finished.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Trades, Won</td><td>How many finished, and how many of them made money.</td></tr>
+<tr><td>Average result</td><td>The usual result of one trade. -0.63R means it lost 63% of what it risked.</td></tr>
+<tr><td>95% range of the average</td><td>Where the true average probably is. If it goes from below 0 to above 0, nobody can say yet if it works.</td></tr>
+<tr><td>Profit factor</td><td>Money won divided by money lost. Above 1 is good. 0.00 means no wins yet.</td></tr>
+<tr><td>By strategy</td><td>Results for each <a href="#setups">kind of setup</a>.</td></tr>
+<tr><td>By market condition</td><td>Results when the market was rising (BULL), falling (BEAR), moving sideways (RANGING) or jumpy (HIGH VOL).</td></tr>
+<tr><td>By where the idea came from</td><td><b>Auto</b> means Chronos placed it. <b>Manual</b> means you did.</td></tr>
+<tr><td>Total</td><td>All the results added together.</td></tr>
+</table></div>
+
+<h3 id="council">AI Council Intelligence: who guesses well?</h3>
+<p>Every member writes down a guess, up or down. Six candles later (30 minutes on 5m), Chronos marks it right or wrong, like a teacher.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Forecasts marked</td><td>How many market checks have been marked.</td></tr>
+<tr><td>Waiting</td><td>Guesses whose time is not up yet.</td></tr>
+<tr><td>chronos</td><td>Chronos's own model, on your PC.</td></tr>
+<tr><td>chronos challenger</td><td>A copy that keeps learning. It can replace the first one only if it proves better and you agree.</td></tr>
+<tr><td>council</td><td>The final answer of all members together.</td></tr>
+<tr><td>groq, qwen</td><td>The online AIs. They have few guesses because they are asked rarely.</td></tr>
+<tr><td>indicators</td><td>Simple maths on the price, such as averages.</td></tr>
+<tr><td>news</td><td>How good or bad the headlines sound.</td></tr>
+<tr><td>patterns</td><td>Shapes on the chart.</td></tr>
+<tr><td>strategies</td><td>Eight fixed trading rules.</td></tr>
+<tr><td>forecaster</td><td>A price-forecasting model from Amazon, on your PC.</td></tr>
+<tr><td>Right</td><td>How often it was right. 50% is a coin toss.</td></tr>
+<tr><td>95% range</td><td>Where its true score probably is. "46% to 70%" still includes 50%, so it may be only luck.</td></tr>
+<tr><td>Brier</td><td>How good the guesses were, counting how sure it was. Lower is better, and 0.25 is a coin toss.</td></tr>
+<tr><td>Better than base rate</td><td>Compared with always giving the average answer. Plus is better, minus is worse.</td></tr>
+<tr><td>Calibration error</td><td>Does "70% sure" really come true 70% of the time? Lower is better.</td></tr>
+<tr><td>too few</td><td>Fewer than 100 guesses. Do not trust the numbers yet.</td></tr>
+</table></div>
+<div class="box"><b>Example.</b> Groq shows 100% right, but from one guess. One lucky coin toss is also 100%.</div>
+<h3 id="portfolio">Portfolio Performance: your pretend account</h3>
+<p>Like a bank statement.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Balance</td><td>Money after finished trades.</td></tr>
+<tr><td>Equity</td><td>Balance plus the open trades at today's price.</td></tr>
+<tr><td>Started with</td><td>What the account began with.</td></tr>
+<tr><td>Closed profit</td><td>Profit or loss of finished trades only.</td></tr>
+<tr><td>Costs paid</td><td>Trading fees and price gaps so far. They are already included in the results.</td></tr>
+<tr><td>Deepest drop</td><td>The biggest fall from a high point, in R.</td></tr>
+<tr><td>Quantity</td><td>How many units you hold.</td></tr>
+<tr><td>Entry</td><td>The price where the trade started.</td></tr>
+<tr><td>Profit</td><td>What it would make or lose if closed now.</td></tr>
+<tr><td>Close</td><td>Ends that trade now. During the test, let Chronos do it.</td></tr>
+</table></div>
+<div class="box"><b>Example.</b> SELL GLD, 30 shares, entry 332.165, profit +6.41. The gold fund has fallen a little since the sale, so the trade is $6.41 up.</div>
+<h3 id="journal">Trade Journal: finished trades</h3>
+<p>Your diary of results. This is the place to count towards 30 trades.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Closed</td><td>When it finished.</td></tr>
+<tr><td>Trade</td><td>BUY or SELL, and the market.</td></tr>
+<tr><td>Entry, Exit</td><td>The start price and the end price.</td></tr>
+<tr><td>Result</td><td>Money won or lost, after costs.</td></tr>
+<tr><td>R</td><td>The result compared with the risk.</td></tr>
+<tr><td>Costs</td><td>Fees for this trade.</td></tr>
+<tr><td>Target, Stop</td><td>It reached the profit price, or the give-up price.</td></tr>
+<tr><td>Setup invalidated</td><td>The reason for the trade was gone, so Chronos left early, before the stop.</td></tr>
+<tr><td>By</td><td>Auto means Chronos, manual means you.</td></tr>
+</table></div>
+<div class="box"><b>Example.</b> SELL LTCUSDT went in at 41.6075 and out at 41.7825. The price rose, which is bad for a SELL, so it lost 8 cents. By leaving early it lost 0.63R instead of the full 1R.</div>
+<h3 id="setups">The 13 setups</h3>
+<p>A setup is a picture on the chart that sometimes comes before a move. None of them works every time.</p>
+<div class="wrap"><table>
+<tr><th>Setup</th><th>Simple meaning</th></tr>
+<tr><td>Pullback</td><td>In a trend, the price takes a short rest, then continues.</td></tr>
+<tr><td>Trend continuation</td><td>A strong trend makes a new step in the same direction.</td></tr>
+<tr><td>Breakout</td><td>The price passes its highest or lowest point of the last 20 candles.</td></tr>
+<tr><td>Opening range breakout</td><td>The price leaves the range of the first 15 minutes of the day.</td></tr>
+<tr><td>Momentum continuation</td><td>Three candles in a row push strongly the same way.</td></tr>
+<tr><td>Support resistance</td><td>The price reaches a level where it turned before, and turns again. Support is like a floor, resistance like a ceiling.</td></tr>
+<tr><td>MA reclaim</td><td>The price crosses back over its average of the last 50 candles.</td></tr>
+<tr><td>VWAP reclaim</td><td>The price crosses back over the average price paid today.</td></tr>
+<tr><td>Oversold bounce</td><td>The price moved too far, too fast, and turns back. For SELL it is the opposite: it rose too far.</td></tr>
+<tr><td>Flag</td><td>A short pause after a strong move, which looks like a flag on a pole.</td></tr>
+<tr><td>Volume expansion</td><td>Many more people than usual are trading.</td></tr>
+<tr><td>Volatility expansion</td><td>A quiet market suddenly makes a big move.</td></tr>
+<tr><td>Order flow</td><td>Many more buyers than sellers are waiting, or the opposite. It needs an extra recorder that is off by default.</td></tr>
+</table></div>
+
+<h3 id="names">Market names</h3>
+<p>The short names on the screens.</p>
+<div class="wrap"><table>
+<tr><th>Name</th><th>What it is</th></tr>
+<tr><td>BTCUSDT, ETHUSDT</td><td>Crypto priced in dollars: Bitcoin and Ethereum.</td></tr>
+<tr><td>EURUSD, AUDCAD</td><td>Two currencies. EURUSD 1.07 means one euro costs 1.07 US dollars.</td></tr>
+<tr><td>AAPL, UBER, BA</td><td>Shares of companies: Apple, Uber and Boeing.</td></tr>
+<tr><td>GLD</td><td>A fund that follows the gold price.</td></tr>
+<tr><td>NG=F, CL=F</td><td>Natural gas and oil.</td></tr>
+<tr><td>SPX, NDX</td><td>The average of many large US companies.</td></tr>
+</table></div>
+
+
+<h2 id="story">One trade from start to finish</h2>
+<div class="box">
+<p>This was a real paper trade in GLD, a fund that follows the gold price.</p>
+<ol>
+<li><b>Found:</b> the price was falling, rose a little, then turned down again.</li>
+<li><b>Checked:</b> the next candle agreed and every risk rule passed.</li>
+<li><b>Opened:</b> SELL 30 shares at $332.17.</li>
+<li><b>Planned:</b> close with a profit at $328.81, or with a loss of about $44 at $333.46.</li>
+<li><b>Watched:</b> if neither price is reached, Chronos closes it before the US market closes.</li>
+</ol>
+<p>This trade used almost the whole account. A new rule now limits each trade to a third.</p>
+</div>
+<p><b>Blocked is not an error.</b> It means a safety rule said no, for example because the possible profit was too
+small for the risk.</p>
+
+<h2 id="care">Be careful</h2>
+<ul>
+<li>Tests on past prices have shown small losses after costs. Do not use real money.</li>
+<li>30 finished trades are enough for a first look, not for proof.</li>
+<li>Keep the same settings during the test, or the results cannot be compared.</li>
+<li>Selecting text in the Command Prompt window can pause Chronos. Press Esc there to continue.</li>
+</ul>
+<a id="up" href="#tabs">All screens</a>
+</main></body></html>
