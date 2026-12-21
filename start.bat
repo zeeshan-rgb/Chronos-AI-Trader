@@ -4,6 +4,7 @@ REM  CHRONOS TERMINAL  —  Quick Launcher
 REM  Double-click this file to activate the venv and run the app
 REM ============================================================
 
+cd /d "%~dp0"
 echo Activating virtual environment...
 call "%~dp0.venv\Scripts\activate.bat"
 

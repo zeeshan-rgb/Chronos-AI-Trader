@@ -18,7 +18,7 @@ python run.py                # http://127.0.0.1:8000
 python run_tests.py          # tests (pip install -r requirements-dev.txt first)
 ```
 
-On Windows you can double-click `start.bat`. No API key is needed: prices come
+On Windows you can double-click `start.bat`, or put the `bin` folder on your PATH and type `chronos start` in any terminal. No API key is needed: prices come
 from Binance, OKX, Kraken, Coinbase, Yahoo Finance and Stooq. The optional AI
 keys go in `.env` or behind the **KEYS** button.
 

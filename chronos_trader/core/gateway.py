@@ -274,6 +274,7 @@ class Gateway:
                 free_margin=ctx.equity - ctx.used_margin,
                 max_notional=L["max_notional_x"] * ctx.capital
                 - risk_mod.notional_of(ctx.positions),
+                max_position=L["max_position_pct"] / 100 * ctx.capital,
                 mult=self._size_mult(cand))
             verdict = risk_mod.evaluate(
                 cand.trace_id, symbol=cand.symbol, asset_type=cand.asset_type,

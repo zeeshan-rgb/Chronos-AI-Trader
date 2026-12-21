@@ -259,7 +259,8 @@ def size(body: SizeIn):
                         body.risk_pct or min(ENGINE.risk_pct, L["max_risk_per_trade_pct"]), fx,
                         free_margin=ctx.equity - ctx.used_margin,
                         max_notional=L["max_notional_x"] * ctx.capital
-                        - risk_mod.notional_of(ctx.positions))
+                        - risk_mod.notional_of(ctx.positions),
+                        max_position=L["max_position_pct"] / 100 * ctx.capital)
         d = 1 if body.side == "BUY" else -1
         target = body.target or body.entry + d * 2 * abs(body.entry - body.stop)
         v = risk_mod.evaluate("calc", symbol=a["symbol"], asset_type=a["type"], side=body.side,

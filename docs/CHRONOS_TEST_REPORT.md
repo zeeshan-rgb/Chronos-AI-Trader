@@ -2,7 +2,7 @@
 
 ## Automated tests
 
-`python run_tests.py`: **170 tests, all pass**, in under a minute. They use a
+`python run_tests.py`: **172 tests, all pass**, in under a minute. They use a
 temporary data folder and fake markets, and block the `requests` library that
 all feeds use.
 
@@ -11,7 +11,7 @@ all feeds use.
 | `test_security` | 23 | Every endpoint needs a session, foreign sites and hosts, settings limits, hidden keys, kill switch, webhook |
 | `test_market` | 31 | Market hours, bad data, scanner, entry confirmation, automatic paper trading, council signals |
 | `test_simulation` | 22 | Exits, metrics, replay without future data, Monte Carlo with a seed, walk-forward, backtest |
-| `test_orders` | 52 | Size, each risk rule on its own, fingerprints, approval, double sending, paper broker, restart, MT5 side of Chronos |
+| `test_orders` | 54 | Size, each risk rule on its own, fingerprints, approval, double sending, paper broker, restart, MT5 side of Chronos |
 | `test_llm` | 12 | Groq, Qwen and Gemini requests, request limits, retired models, bad replies (imitation answers) |
 | `test_earnings` | 8 | Earnings dates: which days are blocked, one request a day, refusals, hidden key |
 | `test_learning` | 22 | Forecast marking, promotion rules, alerts, database upgrade, dashboard endpoints |

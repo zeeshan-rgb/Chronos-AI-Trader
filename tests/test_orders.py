@@ -15,9 +15,10 @@ L = config.RISK_LIMITS
 
 
 def sized(symbol="BTCUSDT", entry=100.0, stop=99.0, capital=10_000, pct=1.0, fx=1.0,
-          margin=1e9, notional=1e9, mult=1.0):
+          margin=1e9, notional=1e9, position=1e9, mult=1.0):
     return sizing.size("t", spec_for(asset_of(symbol)), entry, stop, capital, pct, fx,
-                       free_margin=margin, max_notional=notional, mult=mult)
+                       free_margin=margin, max_notional=notional, max_position=position,
+                       mult=mult)
 
 
 class Sizing(unittest.TestCase):
@@ -30,6 +31,7 @@ class Sizing(unittest.TestCase):
     def test_the_smallest_limit_wins(self):
         self.assertEqual(sized(notional=500).limited_by, "exposure limit")
         self.assertEqual(sized(margin=300).limited_by, "free margin")
+        self.assertEqual(sized(position=3300).limited_by, "limit for one trade")
 
     def test_quote_currency_is_converted(self):
         spec = spec_for(asset_of("USDJPY"))
@@ -60,7 +62,11 @@ def judge(side="BUY", entry=100, stop=99, target=102, size=None, symbol="BTCUSDT
                          "loss_streak": 0, "data_ok": True, "market_open": True,
                          "now": 1000.0} | ctx))
     return risk.evaluate("t", symbol=symbol, asset_type=typ, side=side, entry=entry, stop=stop,
-                         target=target, size=size or sized(), ctx=c, limits=limits or L)
+                         target=target, size=size or sized(position=3300), ctx=c, limits=limits or L)
+
+
+def _pass(r):
+    return next(x["ok"] for x in r.rules if x["rule"] == "size of one trade")
 
 
 def held(symbol="ETHUSDT", side="BUY", typ="crypto", qty=1.0, sl=99.0):
@@ -69,6 +75,14 @@ def held(symbol="ETHUSDT", side="BUY", typ="crypto", qty=1.0, sl=99.0):
 
 
 class Risk(unittest.TestCase):
+    def test_one_trade_cannot_take_the_whole_account(self):
+        self.assertTrue(_pass(judge()))
+        r = judge(size=sized(position=1e9))
+        self.assertEqual((r.verdict, _pass(r)), ("BLOCK", False))
+        # a small move between ticket and order does not block it
+        self.assertTrue(_pass(judge(size=sized(position=3340))))
+        self.assertFalse(_pass(judge(size=sized(position=3400))))
+
     def test_pass(self):
         r = judge()
         self.assertEqual((r.verdict, r.reasons), ("PASS", []))
@@ -83,8 +97,8 @@ class Risk(unittest.TestCase):
             "reward to risk": dict(target=100.5),
             "position size": dict(size=sized("AAPL", 230.0, 225.0, capital=100)),
             "risk per trade": dict(size=sized(pct=3)),
-            "daily loss": dict(day_pnl=-250), "weekly loss": dict(week_pnl=-550),
-            "open risk": dict(positions=[held(qty=450)]),
+            "daily loss": dict(day_pnl=-270), "weekly loss": dict(week_pnl=-570),
+            "open risk": dict(positions=[held(qty=470)]),
             "total exposure": dict(positions=[held(qty=199, sl=100)]),
             "margin": dict(used_margin=9_900),
             "open positions": dict(positions=[held(f"X{i}", typ="stock") for i in range(6)]),
@@ -249,6 +263,12 @@ class Gateway(unittest.TestCase):
         self.assertIn("CPI", t["reason"])
         news.ENGINE.calendar[0]["country"] = "JPY"
         self.ticket("ETHUSDT")
+
+    def test_a_real_ticket_uses_at_most_a_third(self):
+        t = self.ticket()
+        self.assertEqual(t["size"]["limited_by"], "limit for one trade")
+        self.assertLessEqual(t["size"]["notional"], 3300.01)
+        self.assertGreater(t["size"]["notional"], 3000)
 
     def test_auto_is_paper_only_and_needs_the_switch(self):
         t = self.ticket()

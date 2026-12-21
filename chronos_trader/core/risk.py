@@ -107,6 +107,11 @@ def evaluate(trace_id, *, symbol, asset_type, side, entry, stop, target, size,
     rule("total exposure", notional <= L["max_notional_x"] * cap * 1.0001,
          f"{notional / cap:.2f} times capital", L["max_notional_x"],
          round(notional / cap, 3))
+    # the size was cut to this limit when the ticket was made; 2% room lets the
+    # price move a little before the order is sent
+    share = 100 * size.notional / cap
+    rule("size of one trade", share <= L["max_position_pct"] * 1.02,
+         f"{share:.1f}% of capital", L["max_position_pct"], round(share, 2))
     margin = size.margin + ctx.used_margin
     rule("margin", margin <= ctx.equity + 1e-6,
          f"{margin:.2f} needed of {ctx.equity:.2f}")

@@ -3,9 +3,10 @@ from .contracts import PositionSize
 
 
 def size(trace_id, spec, entry, stop, capital, risk_pct, fx, *, free_margin,
-         max_notional, mult=1.0):
+         max_notional, max_position=float("inf"), mult=1.0):
     """
-    capital, free_margin and max_notional are in account currency.
+    capital, free_margin, max_notional (what is left for all trades together)
+    and max_position (the most for one trade) are in account currency.
     `mult` (regime, losing streak, weak setup) may only shrink the size.
     Zero size is a refusal and says why.
     """
@@ -25,6 +26,7 @@ def size(trace_id, spec, entry, stop, capital, risk_pct, fx, *, free_margin,
     limits = {
         "risk budget": budget / ((dist + cost) * fx),
         "exposure limit": max(0.0, max_notional) / (entry * fx),
+        "limit for one trade": max(0.0, max_position) / (entry * fx),
         "free margin": max(0.0, free_margin) / (entry * fx * spec.margin_rate),
     }
     name = min(limits, key=limits.get)

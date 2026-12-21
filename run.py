@@ -40,6 +40,15 @@ if __name__ == "__main__":
         raise SystemExit("CHRONOS_HOST opens Chronos to the network. Also set "
                          "CHRONOS_ALLOWED_HOSTS to the exact host names you will use, "
                          "and put it behind HTTPS. See docs/CHRONOS_RISK_AND_EXECUTION.md.")
+    import socket
+    with socket.socket() as probe:           # a second copy would share the same data
+        probe.settimeout(1)
+        running = probe.connect_ex(("127.0.0.1", config.PORT)) == 0
+    if running:
+        print(f"Port {config.PORT} is already in use, most likely by Chronos: opening it.")
+        if "--no-browser" not in sys.argv:
+            webbrowser.open(f"http://127.0.0.1:{config.PORT}")
+        raise SystemExit
     print("=" * 60)
     print(f"  CHRONOS TERMINAL  ->  http://127.0.0.1:{config.PORT}")
     print(f"  mode: {'LIVE' if config.live_allowed() else 'PAPER'}"

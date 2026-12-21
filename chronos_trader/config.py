@@ -60,6 +60,8 @@ RISK_LIMITS = {
     "max_open_positions": int(_num("MAX_OPEN_POSITIONS", 6, 1, 50)),
     "max_correlated": int(_num("MAX_CORRELATED_POSITIONS", 2, 1, 20)),
     "max_notional_x": _num("MAX_NOTIONAL_X", 2.0, 0.1, 30.0),
+    # one trade may not use up the money that the others need
+    "max_position_pct": _num("MAX_POSITION_PCT", 33.0, 1.0, 3000.0),
     "min_reward_risk": _num("MIN_REWARD_RISK", 1.2, 0.1, 10.0),
     "max_consecutive_losses": int(_num("MAX_CONSECUTIVE_LOSSES", 5, 1, 50)),
     "news_blackout_min": _num("NEWS_BLACKOUT_MIN", 15, 0, 240),

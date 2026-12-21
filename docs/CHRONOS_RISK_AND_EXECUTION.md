@@ -37,6 +37,7 @@ The council and the setup score are not inputs of the risk check.
 | `MAX_WEEKLY_LOSS_PCT` | 6 | the same for the week |
 | `MAX_OPEN_RISK_PCT` | 5 | all stops together would lose more |
 | `MAX_NOTIONAL_X` | 2 | total position value is above 2 times capital |
+| `MAX_POSITION_PCT` | 33 | one trade is worth more than this share of capital |
 | `MAX_OPEN_POSITIONS` | 6 | that many are open |
 | `MAX_CORRELATED_POSITIONS` | 2 | that many share a direction or a currency bet |
 | `MIN_REWARD_RISK` | 1.2 | the target is too close for the stop |
