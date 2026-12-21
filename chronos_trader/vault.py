@@ -12,6 +12,7 @@ SECURITY NOTES
 - Exchange API keys should be created WITHOUT withdrawal permission.
 """
 import os
+import re
 import threading
 
 from . import config
@@ -25,7 +26,14 @@ FIELDS = {
     # AI models
     "GEMINI_API_KEY":  ("AI Models", "Gemini API key", True,
                         "aistudio.google.com/apikey"),
-    "GROQ_API_KEY":    ("AI Models", "Groq API key", True, "console.groq.com/keys"),
+    "GROQ_API_KEY":    ("AI Models", "Groq API key (Groq + Qwen votes)", True,
+                        "one key gives both votes: console.groq.com/keys"),
+    "GROQ_MODEL":      ("AI Models", "Groq model name", False, "empty = openai/gpt-oss-120b"),
+    "QWEN_MODEL":      ("AI Models", "Qwen model name", False, "empty = qwen/qwen3.8-27b"),
+    "GEMINI_MODEL":    ("AI Models", "Gemini model name", False, "empty = gemini-3.8-flash"),
+    "ALPHA_VANTAGE_KEY": ("Company news", "Alpha Vantage key (earnings dates)", True,
+                          "free, blocks stock trades around results: "
+                          "www.alphavantage.co/support/#api-key"),
     # MT5
     "MT5_LOGIN":       ("MetaTrader 5", "MT5 account login (number)", False,
                         "not needed: you log in inside MT5 itself"),
@@ -86,6 +94,8 @@ def _check(key, value):
             raise ValueError(f"{key}: must be a number from {lo:g} to {hi:g}")
     if key == "AUTO_TRADE" and value.lower() not in ("", "true", "false"):
         raise ValueError("AUTO_TRADE: must be true or false")
+    if key in ("GROQ_MODEL", "QWEN_MODEL", "GEMINI_MODEL") and not re.fullmatch(r"[\w./:-]*", value):
+        raise ValueError(f"{key}: not a model name")
     if key == "TRADING_BRAIN_URL" and value and not value.startswith(("http://", "https://")):
         raise ValueError("TRADING_BRAIN_URL: must start with http:// or https://")
 

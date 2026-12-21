@@ -153,7 +153,7 @@ st.markdown(f"""
   <div class="kpi"><div class="v" style="color:#a78bfa">{j['samples_trained']}</div><div class="l">Chronos samples</div></div>
   <div class="kpi"><div class="v" style="color:#a78bfa">{str(j['accuracy'])+'%' if j['accuracy'] is not None else '—'}</div><div class="l">Live accuracy</div></div>
   <div class="kpi"><div class="v">{open_markets}/{len(config.WATCHLIST)}</div><div class="l">Markets open</div></div>
-  <div class="kpi"><div class="v" style="font-size:11px">{llm.get('gemini','?')} / {llm.get('groq','?')}</div><div class="l">Gemini / Groq</div></div>
+  <div class="kpi"><div class="v" style="font-size:11px">{llm.get('groq','?')} / {llm.get('qwen','?')}</div><div class="l">Groq / Qwen</div></div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -474,7 +474,7 @@ with colM:
         ask = st.button("ASK COUNCIL", use_container_width=True)
     if ask:
         asset = next(a for a in config.WATCHLIST if a["symbol"] == pick)
-        with st.spinner(f"Consulting Chronos + Gemini + Groq + engines on "
+        with st.spinner(f"Consulting Chronos + Groq + Qwen + Gemini + engines on "
                         f"{S.get('interval','5m')} candles…"):
             verdict = council.analyze(asset, use_llms=True,
                                       interval=S.get("interval", "5m"))
@@ -488,7 +488,7 @@ with colM:
                     f"<span style='font-size:11px;color:#8ba3c4'>conf {v['confidence']}%"
                     f" · {fmt(a['price'])} · {a['data_source']}</span></div>",
                     unsafe_allow_html=True)
-        names = {"chronos": "CHRONOS", "gemini": "GEMINI", "groq": "GROQ",
+        names = {"chronos": "CHRONOS", "gemini": "GEMINI", "groq": "GROQ", "qwen": "QWEN",
                  "indicators": "INDIC", "strategies": "STRAT",
                  "patterns": "PATTRN", "news": "NEWS"}
         bar_html = ""
@@ -518,7 +518,7 @@ with colM:
                          f"<span style='width:36px;text-align:right;color:{colb};"
                          f"font-weight:700'>{sc:+.0f}</span></div>")
         st.markdown(bar_html, unsafe_allow_html=True)
-        for k in ("gemini", "groq"):
+        for k in ("groq", "qwen", "gemini"):
             det = (a["members"].get(k) or {}).get("detail") or {}
             if det.get("reason"):
                 st.markdown(f"<div class='small'>▸ {k.upper()}: {det['reason'][:130]}"

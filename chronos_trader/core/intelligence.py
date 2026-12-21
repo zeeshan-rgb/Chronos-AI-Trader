@@ -47,7 +47,7 @@ class Intelligence:
         horizon = HORIZON_BARS * STEP[iv]
         probs = {}
         for name, m in verdict["members"].items():
-            if m.get("score") is not None:
+            if m.get("score") is not None and not (m.get("detail") or {}).get("reused"):
                 probs[name] = (m["score"], (m["score"] + 100) / 200)
         det = (verdict["members"].get("chronos") or {}).get("detail") or {}
         if "prob_up" in det:

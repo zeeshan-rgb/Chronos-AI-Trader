@@ -23,6 +23,8 @@ import threading
 
 import requests
 
+from . import earnings
+
 try:
     import feedparser
 except ImportError:
@@ -222,6 +224,7 @@ class NewsEngine:
                 fail.append(name)
 
         cal = self._fetch_calendar()
+        have_earnings = earnings.ENGINE.refresh()
         # dedupe + FinBERT scoring OUTSIDE the lock (model inference is slow)
         scored = None
         if all_items:
@@ -242,6 +245,15 @@ class NewsEngine:
                 ok.append("ForexFactory-Calendar")
             else:
                 fail.append("ForexFactory-Calendar")
+            name = "AlphaVantage-Earnings"
+            if have_earnings:
+                ok.append(name)
+            if earnings.ENGINE.error:
+                self.source_errors[name] = earnings.ENGINE.error
+                if not have_earnings:
+                    fail.append(name)
+            else:
+                self.source_errors.pop(name, None)
             self.sources_ok, self.sources_fail = ok, fail
 
     # ---------------------------------------------------------------- #

@@ -6,25 +6,19 @@ For a selected asset it asks, in detail, "will this go UP or DOWN?" to:
   - Rule-based strategies  (vote -100..+100)
   - News sentiment engine  (vote -100..+100)
   - CHRONOS ML brain        (vote -100..+100, self-trained)
-  - Gemini (Google LLM)    (vote -100..+100 + reasoning)
-  - Groq   (Llama-3.3 70B) (vote -100..+100 + reasoning)
+  - Groq (GPT-OSS), Qwen and Gemini, if their keys are set (llm.py)
 
 then combines all scores into a weighted VERDICT with confidence,
 direction, suggested entry / TP / SL (ATR-based).
 """
 import json
-import re
 import threading
 import time
 
-import requests
-
-from . import config, feeds, indicators, strategies, patterns, news, chronos_brain, regime
+from . import config, feeds, indicators, llm, strategies, patterns, news, chronos_brain, regime
 from .core import exits, marketdata
-from .core.security import redact
 from .knowledge import as_prompt_context
 
-TIMEOUT = 25
 
 WEIGHTS = {
     "indicators": 1.0,
@@ -34,26 +28,11 @@ WEIGHTS = {
     "chronos": 1.4,
     "gemini": 1.1,
     "groq": 1.1,
+    "qwen": 1.1,           # Qwen, also served by Groq
     "forecaster": 1.2,     # Amazon Chronos-Bolt time-series foundation model (HF, local)
     "micro": 1.3,          # order-book microstructure model (own-trained, shadow)
     "qwen_micro": 1.2,     # YOUR fine-tuned Qwen order-book brain (via Ollama)
 }
-
-_llm_status = {"gemini": "untested", "groq": "untested"}
-
-
-def _extract_json(text):
-    m = re.search(r"\{.*\}", text, re.S)
-    if not m:
-        return None
-    try:
-        return json.loads(m.group(0))
-    except Exception:
-        try:
-            return json.loads(m.group(0).replace("'", '"'))
-        except Exception:
-            return None
-
 
 def _build_llm_prompt(asset, snap, strat, pat, news_score, news_titles, chronos_score, interval="5m", reg=None):
     ctx = as_prompt_context(3400)
@@ -89,77 +68,6 @@ CHRONOS ML MODEL SCORE: {chronos_score}
 
 Respond with ONLY a JSON object, no markdown:
 {{"direction": "UP" or "DOWN", "score": <integer -100 to 100, negative=down conviction, positive=up conviction>, "confidence": <0-100>, "reason": "<one concise sentence>"}}"""
-
-
-GEMINI_MODEL_FALLBACKS = ["gemini-2.0-flash", "gemini-2.5-flash",
-                          "gemini-1.5-flash", "gemini-flash-latest"]
-_gemini_model_idx = 0
-
-
-def ask_gemini(prompt):
-    global _gemini_model_idx
-    if not config.GEMINI_API_KEY:
-        return None, "no API key configured"
-    last_err = "unknown"
-    # try model names in order; remember the first that works
-    for i in range(len(GEMINI_MODEL_FALLBACKS)):
-        idx = (_gemini_model_idx + i) % len(GEMINI_MODEL_FALLBACKS)
-        model = GEMINI_MODEL_FALLBACKS[idx]
-        try:
-            url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
-                   f"{model}:generateContent")
-            r = requests.post(url, headers={"x-goog-api-key": config.GEMINI_API_KEY},
-                              json={"contents": [{"parts": [{"text": prompt}]}],
-                                         "generationConfig": {"temperature": 0.2,
-                                                              "maxOutputTokens": 200}},
-                              timeout=TIMEOUT)
-            if r.status_code == 404:
-                last_err = f"{model}: HTTP 404 (model not available for this key)"
-                continue
-            if r.status_code != 200:
-                _llm_status["gemini"] = f"HTTP {r.status_code}"
-                return None, redact(f"{model}: HTTP {r.status_code}: {r.text[:100]}")
-            text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-            js = _extract_json(text)
-            if js:
-                _llm_status["gemini"] = "ok"
-                _gemini_model_idx = idx
-                return js, None
-            return None, "unparseable reply"
-        except Exception as e:
-            last_err = redact(e)[:100]
-            _llm_status["gemini"] = "unreachable"
-            return None, last_err
-    _llm_status["gemini"] = "HTTP 404 all models"
-    return None, last_err
-
-
-def ask_groq(prompt):
-    if not config.GROQ_API_KEY:
-        return None, "no API key configured"
-    try:
-        r = requests.post("https://api.groq.com/openai/v1/chat/completions",
-                          headers={"Authorization": f"Bearer {config.GROQ_API_KEY}"},
-                          json={"model": config.GROQ_MODEL,
-                                "messages": [{"role": "user", "content": prompt}],
-                                "temperature": 0.2, "max_tokens": 200},
-                          timeout=TIMEOUT)
-        if r.status_code != 200:
-            _llm_status["groq"] = f"HTTP {r.status_code}"
-            return None, redact(f"HTTP {r.status_code}: {r.text[:120]}")
-        text = r.json()["choices"][0]["message"]["content"]
-        js = _extract_json(text)
-        if js:
-            _llm_status["groq"] = "ok"
-            return js, None
-        return None, "unparseable reply"
-    except Exception as e:
-        _llm_status["groq"] = "unreachable"
-        return None, redact(e)[:120]
-
-
-def llm_status():
-    return dict(_llm_status)
 
 
 def _llm_vote(js):
@@ -216,7 +124,8 @@ def _htf_bias(asset, interval):
 
 
 def analyze(asset, use_llms=True, interval="5m"):
-    """Full council analysis for one asset on the chosen timeframe."""
+    """Full council analysis for one asset on the chosen timeframe.
+    use_llms: True (a person asked), "auto" (the scanner, limited) or False."""
     t0 = time.time()
     raw, source = feeds.get_candles(asset, interval, 300)
     data = marketdata.build(asset["symbol"], interval, raw, source)
@@ -318,31 +227,14 @@ def analyze(asset, use_llms=True, interval="5m"):
     except Exception:
         pass
 
-    gem_reason = groq_reason = None
     if use_llms:
         prompt = _build_llm_prompt(asset, snap, strat, pat, news_score, titles, chronos_score, interval, reg)
-        results = {}
-
-        def run(name, fn):
-            results[name] = fn(prompt)
-
-        tg = threading.Thread(target=run, args=("gemini", ask_gemini))
-        tq = threading.Thread(target=run, args=("groq", ask_groq))
-        tg.start(); tq.start(); tg.join(); tq.join()
-
-        gjs, gerr = results.get("gemini", (None, "skipped"))
-        qjs, qerr = results.get("groq", (None, "skipped"))
-        gv, qv = _llm_vote(gjs), _llm_vote(qjs)
-        if gv is not None:
-            gem_reason = (gjs or {}).get("reason", "")
-            members["gemini"] = {"score": gv, "detail": {"reason": gem_reason}}
-        else:
-            members["gemini"] = {"score": None, "detail": {"error": gerr}}
-        if qv is not None:
-            groq_reason = (qjs or {}).get("reason", "")
-            members["groq"] = {"score": qv, "detail": {"reason": groq_reason}}
-        else:
-            members["groq"] = {"score": None, "detail": {"error": qerr}}
+        answers = llm.ask_all(prompt, f"{asset['symbol']}:{interval}", use_llms == "auto")
+        for name, (js, err, model, reused) in answers.items():
+            vote = _llm_vote(js)
+            members[name] = {"score": vote, "detail": (
+                {"error": err or "no usable answer"} if vote is None else
+                {"reason": str(js.get("reason", "")), "model": model, "reused": reused})}
 
     # weighted verdict over members that voted
     num = den = 0.0

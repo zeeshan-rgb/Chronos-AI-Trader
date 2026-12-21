@@ -9,7 +9,7 @@ Modules:
   strategies  - rule-based strategies producing directional scores
   knowledge   - Chronos's built-in trading knowledge base
   chronos_brain - Chronos ML brain (online self-training on trade outcomes)
-  council     - AI council (Chronos + Gemini + Groq + indicators + strategies + news)
+  council     - AI council (Chronos + Groq + Qwen + Gemini + indicators + strategies + news)
   trader      - execution engine: auto entries, auto TP/SL, trailing, paper broker
   server      - FastAPI dashboard + REST API + TradingView/MT5 bridge endpoints
 """

@@ -16,7 +16,7 @@ import math
 import time
 from datetime import datetime
 
-from .. import config, news
+from .. import config, earnings, news
 from . import exits, marketdata, risk as risk_mod, sizing
 from .contracts import (ApprovalRecord, ExecutionResult, ExitPlan, OrderIntent,
                         TradeCandidate, new_id)
@@ -46,6 +46,9 @@ def fingerprint(intent, plan):
 
 def news_block(asset, now, minutes):
     """Reason text when a high-impact event for this market is close."""
+    report = earnings.ENGINE.block(asset, now)
+    if report:
+        return report
     if minutes <= 0:
         return ""
     s = spec_for(asset)

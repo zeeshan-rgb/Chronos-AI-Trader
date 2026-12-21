@@ -3,7 +3,7 @@
 A local trading desk for crypto, stocks, forex, futures, indices and funds. It
 scans live markets, confirms setups, sizes and checks each order, and trades on
 a **paper account after you approve**. An AI Council (Chronos ML brain, plus
-Gemini and Groq if you add keys) gives a second opinion; it can never override
+Groq, Qwen and Gemini if you add keys) gives a second opinion; it can never override
 the risk check.
 
 > Paper trading is the default and real-money trading is off. In the studies run
@@ -56,7 +56,7 @@ pip install -r requirements-ai.txt   # ~2GB torch CPU + ~600MB weights on first 
 
 Unlocks two extra intelligence sources (bot runs fine without them):
 - **FinBERT** (`ProsusAI/finbert`) — finance-tuned news sentiment replaces the keyword scorer; the NEWS vote now understands sentences ("Fed holds rates but signals cuts" = bullish).
-- **Amazon Chronos-Bolt** (`amazon/chronos-bolt-small`) — Amazon's time-series foundation model becomes the **FORECASTER council member**: probabilistic forecast of the next 12 candles with prob_up + expected move, voting −100..+100 alongside the Chronos ML brain, Gemini and Groq.
+- **Amazon Chronos-Bolt** (`amazon/chronos-bolt-small`) — Amazon's time-series foundation model becomes the **FORECASTER council member**: probabilistic forecast of the next 12 candles with prob_up + expected move, voting −100..+100 alongside the Chronos ML brain, Groq, Qwen and Gemini.
 
 ## How it works
 
@@ -69,7 +69,7 @@ Unlocks two extra intelligence sources (bot runs fine without them):
     unlimited sources)  │  ─ News sent.  (vote)    │      breakeven @1R
                         │  ─ CHRONOS ML   (vote)    │
                         │  ─ Gemini      (vote)    │      ATR trailing
-   News scraping ─────► │  ─ Groq        (vote)    │            │
+   News scraping ─────► │  ─ Groq, Qwen  (vote)    │            │
    (Yahoo, CNBC,        └──────────────────────────┘            ▼
     MarketWatch,                 ▲                       closed trades feed
     Investing.com,               └────── self-training ── back into CHRONOS
@@ -78,7 +78,7 @@ Unlocks two extra intelligence sources (bot runs fine without them):
     EconomicTimes...)
 ```
 
-- **Ask the Council**: pick any asset in the dashboard and press *ASK THE COUNCIL* — it asks Gemini, Groq and Chronos in detail "will this go up or down", collects a −100..+100 score from **every** member (indicators, strategies, news, Chronos, Gemini, Groq) and shows the weighted verdict + trade plan.
+- **Ask the Council**: pick any asset in the dashboard and press *ASK THE COUNCIL* — it asks Groq, Qwen, Gemini and Chronos in detail "will this go up or down", collects a −100..+100 score from **every** member (indicators, strategies, news, Chronos, Groq, Qwen, Gemini) and shows the weighted verdict + trade plan. One Groq key (KEYS button) gives both the Groq (GPT-OSS) and the Qwen vote. Groq's free plan allows few requests, so the scanner only asks about markets close to an automatic paper trade, at most 70 times a day per model, and the rest is kept for ASK. Retired model names can be changed under KEYS.
 - **Market timings**: the bot knows every asset's session (crypto 24/7, forex 24/5, US cash 09:30–16:00 ET, NSE 09:15–15:30 IST, CME futures with the daily break) — it only analyzes/places trades on **OPEN** markets, skips closed ones (logged in the activity feed), and shows OPEN/CLOSED badges + a Market Timings panel.
 - **Bot Activity panel**: a live narration of everything the bot does — price tick cycles, council runs, news scrapes, patterns seen, signals found, trades placed/closed, Chronos live-lessons, closed-market skips — with running counters.
 - **8 strategy engines**: TrendFollowing, MeanReversion, Breakout, MACDCross, VWAPPullback, ABCD_Projection, **OrderFlow** (volume-weighted delta, absorption, wick rejection, imbalance flips) and **MathModel** (linear-regression channel + z-scores, variance-ratio regime test, momentum z-score, Fibonacci confluence).
@@ -89,7 +89,7 @@ Unlocks two extra intelligence sources (bot runs fine without them):
 - **Live pattern recognition** (`patterns.py`) — a dedicated council member scans every asset's live chart for **triple+ candlestick sequences + ~25 chart patterns**:
   - *Candlestick (triple+ bar sequences only — singles/doubles removed as noise)*: Morning/Evening Star (+ Doji Star variants), Three White Soldiers, Three Black Crows, Upside/Downside Tasuki Gap, Side-by-Side White Lines, Rising/Falling Three Methods.
   - *Chart*: Double & Triple Top/Bottom, Head & Shoulders + Inverse, Rising/Falling Wedge, Ascending/Descending/Symmetrical Triangle, Bullish/Bearish Flag & Pennant, Rectangles, Cup & Handle, Rounding Bottom, Broadening Formation, Diamond Top/Bottom.
-  - Each hit carries direction, strength (−100..+100), recency, and a note; the aggregate becomes the **PATTERNS vote** in the council, the detected list is shown in the dashboard, and every detected structure is described to Gemini & Groq in their prompts.
+  - Each hit carries direction, strength (−100..+100), recency, and a note; the aggregate becomes the **PATTERNS vote** in the council, the detected list is shown in the dashboard, and every detected structure is described to the online AIs in their prompts.
 - **Strategies tracked live** on every asset: Trend Following (EMA stack + ADX), Mean Reversion (RSI + Bollinger), Momentum Breakout (Donchian + volume), MACD Cross, VWAP Pullback, and the **A-B-C → D price projection**:
   - swing detector finds pivots A (start swing), B (major swing), C (pullback);
   - projects `D = (B × C) ÷ A` as a reaction/target level (Gann/Fibonacci style);

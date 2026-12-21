@@ -13,7 +13,9 @@ TMP = tempfile.mkdtemp(prefix="chronos_test_")
 os.environ.update(CHRONOS_DATA_DIR=TMP, CHRONOS_ENV_FILE=str(Path(TMP) / "test.env"),
                   CHRONOS_NO_ENGINE="1")
 for k in ("AUTO_TRADE", "PAPER_TRADING", "LIVE_TRADING_ENABLED", "MT5_ENABLED",
-          "TV_WEBHOOK_SECRET", "GEMINI_API_KEY", "GROQ_API_KEY", "CHRONOS_API_TOKEN",
+          "TV_WEBHOOK_SECRET", "GEMINI_API_KEY", "GROQ_API_KEY",
+          "GROQ_MODEL", "QWEN_MODEL", "GEMINI_MODEL", "ALPHA_VANTAGE_KEY",
+          "CHRONOS_API_TOKEN",
           "CHRONOS_BRIDGE_TOKEN", "CHRONOS_ALLOWED_HOSTS", "RISK_PER_TRADE_PCT"):
     os.environ.pop(k, None)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -87,8 +89,9 @@ def reset():
     MARKET.__init__()
     feeds.get_candles = MARKET.get
     feeds.get_history = lambda a, iv="5m", bars=3000: MARKET.get(a, iv, bars)
-    from chronos_trader import news
+    from chronos_trader import earnings, news
     news.ENGINE.calendar = []
+    earnings.ENGINE.reset()
     config.MT5_ENABLED = config.LIVE_TRADING_ENABLED = False
     config.PAPER_TRADING = True
     return reopen()

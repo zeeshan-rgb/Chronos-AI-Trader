@@ -16,7 +16,7 @@ import threading
 import time
 import uuid
 
-from . import config, feeds, council, chronos_brain, news, market_hours
+from . import config, feeds, council, chronos_brain, llm, news, market_hours
 from .core import exits, marketdata
 from .core.instruments import asset_of, spec_for
 from .core.pipeline import Pipeline
@@ -630,24 +630,22 @@ class TradingEngine:
                         self.act("skip", f"{asset['symbol']} and other CLOSED markets "
                                  "skipped - scanning OPEN markets only")
                     continue
-                use_llms = (self.scan_idx % 2 == 1)   # LLM votes every 2nd pass per asset
                 self.act("analyze", f"{asset['symbol']} [{self.interval}]: running AI "
-                         f"council (indicators + 8 strategies + patterns + news + Chronos"
-                         + (" + Gemini + Groq" if use_llms else "") + ")")
-                verdict = council.analyze(asset, use_llms=use_llms, interval=self.interval)
+                         "council (indicators + 8 strategies + patterns + news + Chronos)")
+                verdict = council.analyze(asset, use_llms=False, interval=self.interval)
+                # the online AIs allow few requests, so the scanner only asks
+                # them about markets that are close to an automatic paper trade
+                if (llm.configured() and verdict["data"]["ok"] and
+                        verdict["verdict"]["confidence"] >= self.auto_min_conf - 15):
+                    verdict = council.analyze(asset, use_llms="auto", interval=self.interval)
+                asked = sum(1 for k in llm.MODELS
+                            if "model" in (verdict["members"].get(k) or {}).get("detail", {})
+                            and not verdict["members"][k]["detail"]["reused"])
                 with self.lock:
                     self.counters["council_runs"] += 1
-                    if use_llms:
-                        self.counters["llm_calls"] += 2
+                    self.counters["llm_calls"] += asked
                     pats = verdict["members"].get("patterns", {}).get("detail", {})
                     self.counters["patterns_seen"] += len(pats.get("found", []))
-                with self.lock:
-                    prev = self.last_analysis.get(asset["symbol"])
-                    if prev and not use_llms:
-                        # keep previous LLM votes visible
-                        for k in ("gemini", "groq"):
-                            if k in prev.get("members", {}) and k not in verdict["members"]:
-                                verdict["members"][k] = prev["members"][k]
                     self.last_analysis[asset["symbol"]] = verdict
                 v = verdict["verdict"]
                 self.log(f"Council {asset['symbol']} [{self.interval}]: {v['direction']} "
@@ -726,12 +724,10 @@ class TradingEngine:
             #   1. HTF alignment (with the higher timeframe trend)
             #   2. 2 consecutive confirmation scans (no one-scan flickers)
             #   3. FULL-COUNCIL ACCURACY >= auto_min_conf (default 75%):
-            #      the verdict must include Gemini + Groq LLM votes - if this
-            #      analysis pass didn't ask them, we re-ask with all engines
-            #      and only place when total confidence >= 75.
+            #      the scan has already asked the online AIs (llm.py) about a
+            #      market this strong, if keys are set and requests are left.
             # Manual clicks can still take any deck signal.
             htf = v.get("htf") or {}
-            had_llms = any(k in verdict.get("members", {}) for k in ("gemini", "groq"))
             if htf.get("bias") and not htf.get("aligned"):
                 if fresh:
                     self.act("skip", f"{sym}: AUTO skipped - counter-trend vs "
@@ -740,42 +736,23 @@ class TradingEngine:
                 self.act("skip", f"{sym}: waiting for confirmation scan "
                          f"({streak}/2) before AUTO entry")
             elif v["confidence"] < self.auto_min_conf - 15 :
-                # not even close - don't waste LLM tokens re-asking
                 if fresh:
                     self.act("skip", f"{sym}: {v['confidence']:.0f}% - far below "
                              f"the {self.auto_min_conf:.0f}% accuracy gate")
             else:
-                # ensure the verdict includes ALL engines + LLM votes
-                full_v = verdict
-                if not had_llms:
-                    self.act("analyze", f"{sym}: accuracy check - asking the FULL "
-                             "council (Chronos + Gemini + Groq + all engines) "
-                             f"for >= {self.auto_min_conf:.0f}% agreement")
-                    try:
-                        full_v = council.analyze(asset, use_llms=True,
-                                                 interval=self.interval)
-                        with self.lock:
-                            self.last_analysis[sym] = full_v
-                            self.counters["llm_calls"] += 2
-                    except Exception:
-                        full_v = verdict
-                fv = full_v["verdict"]
-                llm_votes = {k: (full_v["members"].get(k) or {}).get("score")
-                             for k in ("gemini", "groq")}
-                same_dir = fv["direction"] == v["direction"]
+                fv = v
+                llm_votes = {k: (verdict["members"].get(k) or {}).get("score")
+                             for k in llm.MODELS}
                 gate_ok = False
-                if not same_dir:
-                    self.act("skip", f"{sym}: full council flipped direction "
-                             "on the accuracy check - no auto trade")
-                elif fv["confidence"] < self.auto_min_conf:
+                if fv["confidence"] < self.auto_min_conf:
                     self.act("skip", f"{sym}: total accuracy {fv['confidence']:.0f}% "
                              f"< {self.auto_min_conf:.0f}% gate "
-                             f"(gemini={llm_votes['gemini']}, groq={llm_votes['groq']}) "
+                             f"({', '.join(f'{k}={x}' for k, x in llm_votes.items())}) "
                              "- signal stays in deck for manual")
                 else:
                     self.act("signal", f"{sym}: ACCURACY GATE PASSED "
                              f"{fv['confidence']:.0f}% >= {self.auto_min_conf:.0f}% "
-                             f"(all engines + Chronos + Gemini + Groq agree "
+                             f"(council says "
                              f"{fv['direction']})")
                     # refresh signal plan with the full verdict
                     with self.lock:
@@ -783,8 +760,8 @@ class TradingEngine:
                         if s2 and s2["status"] == "waiting":
                             s2["confidence"] = fv["confidence"]
                             s2["members"] = {k: m["score"] for k, m
-                                             in full_v["members"].items()}
-                    plan = full_v["plan"]
+                                             in verdict["members"].items()}
+                    plan = verdict["plan"]
                     gate_ok = True
                 if gate_ok:
                     # PULLBACK ENTRY: instead of chasing at market, queue a
@@ -899,7 +876,7 @@ class TradingEngine:
                                f"(strength {htf.get('strength', 0):.1f})")
             else:
                 reasons.append(f"⚠ counter-trend vs {htf['tf']} - reduced confidence")
-        for name in ("chronos", "gemini", "groq", "patterns", "strategies",
+        for name in ("chronos", *llm.MODELS, "patterns", "strategies",
                      "indicators", "news"):
             mem = m.get(name)
             if not mem or mem.get("score") is None:
@@ -907,7 +884,7 @@ class TradingEngine:
             sc = mem["score"]
             agrees = (sc > 0) == (d == "UP")
             det = mem.get("detail") or {}
-            if name in ("gemini", "groq") and det.get("reason"):
+            if name in llm.MODELS and det.get("reason"):
                 reasons.append(f"{name.title()}: {det['reason'][:110]}")
             elif name == "patterns" and det.get("found"):
                 top = det["found"][0]
@@ -1055,7 +1032,7 @@ class TradingEngine:
                     "accuracy": chronos_brain.BRAIN.accuracy,
                     "bootstrapping": self.chronos_bootstrapping,
                 },
-                "llm_status": council.llm_status(),
+                "llm_status": llm.status(),
                 "hf_status": _hf_status(),
                 "news_sources_ok": news.ENGINE.sources_ok,
                 "news_sources_fail": news.ENGINE.sources_fail,

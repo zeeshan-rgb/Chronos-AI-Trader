@@ -43,6 +43,9 @@ The council and the setup score are not inputs of the risk check.
 | `MAX_CONSECUTIVE_LOSSES` | 5 | that many losses in a row, until you reset it |
 | `NEWS_BLACKOUT_MIN` | 15 | high-impact news for this currency is that near |
 
+With a free Alpha Vantage key (KEYS button), new trades in a US stock are also
+blocked on its earnings day and on the trading day before.
+
 It also blocks on: closed market, stale or simulated data, one position per
 symbol already open, not enough margin, a pause after a loss, no exchange rate,
 and the kill switch.

@@ -31,6 +31,10 @@ if __name__ == "__main__":
                         "--browser.gatherUsageStats", "false"])
         raise SystemExit
 
+    for out in (sys.stdout, sys.stderr):     # no console can fail on a character
+        if hasattr(out, "reconfigure"):
+            out.reconfigure(errors="replace")
+
     from chronos_trader import config
     if config.HOST not in ("127.0.0.1", "localhost", "::1") and not config.ALLOWED_HOSTS:
         raise SystemExit("CHRONOS_HOST opens Chronos to the network. Also set "

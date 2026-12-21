@@ -189,7 +189,7 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
       padding:3px 8px"><input type="checkbox" id="autoTrade"/> <b>AUTO-TRADE (PAPER)</b></label>
     <span class="dim" style="font-size:9px">CONF</span>
     <input type="number" id="minConf" style="width:52px" min="0" max="100" step="5"/>
-    <span class="dim" style="font-size:9px" title="AUTO trades only place when the FULL council (all engines + Chronos + Gemini + Groq) total confidence is at least this">🎯 AUTO≥</span>
+    <span class="dim" style="font-size:9px" title="AUTO trades only place when the FULL council (all engines + Chronos + any online AI you added) total confidence is at least this">🎯 AUTO≥</span>
     <input type="number" id="autoMinConf" style="width:52px;border-color:var(--purple)" min="0" max="96" step="5"/>
     <span class="dim" style="font-size:9px">RISK%</span>
     <input type="number" id="riskPct" style="width:52px" min="0.1" max="1" step="0.1"/>
@@ -237,7 +237,7 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
       <span><select id="askSym" style="font-size:9.5px"></select>
       <button onclick="askCouncil()" id="askBtn" style="padding:2px 8px;font-size:9.5px">ASK</button></span></div>
     <div id="council" class="scroll" style="max-height:240px">
-      <span class="dim">pick an asset and ASK — Chronos, Gemini, Groq, indicators,
+      <span class="dim">pick an asset and ASK — Chronos, Groq, Qwen, Gemini, indicators,
       strategies, patterns and news all vote</span></div>
   </div>
 
@@ -617,19 +617,19 @@ async function askCouncil(){
   try{
     const a=await jpost('/api/analyze/'+encodeURIComponent(sym));
     const v=a.verdict;
-    const names={chronos:'CHRONOS',gemini:'GEMINI',groq:'GROQ',forecaster:'FORECAST',micro:'MICRO',qwen_micro:'QWEN-OB',
+    const names={chronos:'CHRONOS',gemini:'GEMINI',groq:'GROQ',qwen:'QWEN',forecaster:'FORECAST',micro:'MICRO',qwen_micro:'QWEN-OB',
       indicators:'INDIC',strategies:'STRAT',patterns:'PATTRN',news:'NEWS'};
     let bars='';
     for(const k of Object.keys(names)){
       const m=a.members[k]; if(!m)continue;
-      if(m.score==null){bars+=`<div class="votebar"><span class="nm">${names[k]}</span><span class="dim" style="font-size:9px">no vote ${esc((m.detail&&m.detail.error||'').slice(0,30))}</span></div>`;continue;}
+      if(m.score==null){bars+=`<div class="votebar"><span class="nm">${names[k]}</span><span class="dim" style="font-size:9px">no vote ${esc((m.detail&&m.detail.error||'').slice(0,70))}</span></div>`;continue;}
       const sc=m.score,w=Math.abs(sc)/2,left=sc>=0?50:50-w,col=sc>=0?'var(--green)':'var(--red)';
       bars+=`<div class="votebar"><span class="nm">${names[k]}</span>
         <span class="bar"><span class="fill" style="left:${left}%;width:${w}%;background:${col}"></span><span class="mid"></span></span>
         <span class="sc" style="color:${col}">${sc>0?'+':''}${Math.round(sc)}</span></div>`;
     }
     let extra='';
-    for(const k of ['gemini','groq']){
+    for(const k of ['groq','qwen','gemini']){
       const det=(a.members[k]||{}).detail||{};
       if(det.reason)extra+=`<div class="why" style="font-size:9.5px;color:var(--dim2)">▸ ${k.toUpperCase()}: ${esc(det.reason.slice(0,120))}</div>`;
     }
