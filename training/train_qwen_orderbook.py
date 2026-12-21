@@ -172,5 +172,5 @@ print("TRAIN-IT-HARD: re-run the training cells now -> v2 "
 # #   python convert_hf_to_gguf.py ./qwen-orderbook-merged --outfile qob.gguf
 # #   ./llama-quantize qob.gguf qob-q4.gguf Q4_K_M
 # # on your laptop:
-# #   ollama create micro-jarvis -f Modelfile      (FROM ./qob-q4.gguf)
+# #   ollama create micro-chronos -f Modelfile      (FROM ./qob-q4.gguf)
 # #   -> answers order-book prompts locally, no GPU needed

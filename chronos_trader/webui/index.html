@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>J.A.R.V.I.S TERMINAL</title>
+<title>CHRONOS TERMINAL</title>
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 <style>
 :root{
@@ -44,7 +44,7 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
 .toggle{display:flex;align-items:center;gap:4px;font-size:10px;color:var(--dim2);cursor:pointer}
 .toggle input{accent-color:var(--cyan)}
 
-/* ---------- jarvis line ---------- */
+/* ---------- chronos line ---------- */
 #jsay{background:#07131f;border-left:3px solid var(--cyan);padding:4px 14px;
   color:#9fd3ec;font-size:11.5px}
 
@@ -89,7 +89,7 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
 .up{color:var(--green)}.down{color:var(--red)}.dim{color:var(--dim)}.gold{color:var(--gold)}
 .feed{font-size:10px;line-height:1.55;max-height:230px;overflow-y:auto}
 .f-track{color:var(--dim)}.f-analyze{color:var(--cyan)}.f-signal{color:var(--gold)}
-.f-trade{color:var(--green)}.f-jarvis{color:var(--purple)}.f-news{color:#e8853d}
+.f-trade{color:var(--green)}.f-chronos{color:var(--purple)}.f-news{color:#e8853d}
 .f-skip{color:#b33e4e}
 .newsrow{font-size:10px;padding:2px 0;color:var(--dim2)}
 .votebar{display:flex;gap:6px;align-items:center;font-size:10px;margin:2px 0}
@@ -158,13 +158,13 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
 
 <!-- ============ TOP BAR ============ -->
 <div id="topbar">
-  <div id="brand">J.A.R.V.I.S <span>TERMINAL</span></div>
+  <div id="brand">CHRONOS <span>TERMINAL</span></div>
   <div class="kpi"><div class="v" id="k-bal">--</div><div class="l">Balance</div></div>
   <div class="kpi"><div class="v" id="k-eq">--</div><div class="l">Equity</div></div>
   <div class="kpi"><div class="v" id="k-pnl">--</div><div class="l">Open PnL</div></div>
   <div class="kpi"><div class="v" id="k-pos">0</div><div class="l">Positions</div></div>
   <div class="kpi"><div class="v gold" id="k-sig">0</div><div class="l">Signals</div></div>
-  <div class="kpi"><div class="v purple" id="k-brain">--</div><div class="l">Jarvis</div></div>
+  <div class="kpi"><div class="v purple" id="k-brain">--</div><div class="l">Chronos</div></div>
   <div class="kpi"><div class="v purple" id="k-acc">--</div><div class="l">Accuracy</div></div>
   <div class="kpi"><div class="v" id="k-open">--</div><div class="l">Mkts open</div></div>
   <div class="kpi"><div class="v gold" id="k-cap">FULL</div><div class="l">Trading with</div></div>
@@ -186,7 +186,7 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
       padding:3px 8px"><input type="checkbox" id="autoTrade"/> <b>AUTO-TRADE</b></label>
     <span class="dim" style="font-size:9px">CONF</span>
     <input type="number" id="minConf" style="width:52px" min="0" max="100" step="5"/>
-    <span class="dim" style="font-size:9px" title="AUTO trades only place when the FULL council (all engines + Jarvis + Gemini + Groq) total confidence is at least this">🎯 AUTO≥</span>
+    <span class="dim" style="font-size:9px" title="AUTO trades only place when the FULL council (all engines + Chronos + Gemini + Groq) total confidence is at least this">🎯 AUTO≥</span>
     <input type="number" id="autoMinConf" style="width:52px;border-color:var(--purple)" min="0" max="96" step="5"/>
     <span class="dim" style="font-size:9px">RISK%</span>
     <input type="number" id="riskPct" style="width:52px" min="0.1" max="5" step="0.1"/>
@@ -197,7 +197,7 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
     <button onclick="openVault()">🔐 KEYS</button>
   </div>
 </div>
-<div id="jsay">JARVIS ▸ booting…</div>
+<div id="jsay">CHRONOS ▸ booting…</div>
 
 <!-- ============ CHART GRID ============ -->
 <div id="gridwrap"><div id="grid"></div></div>
@@ -230,12 +230,12 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
       <span><select id="askSym" style="font-size:9.5px"></select>
       <button onclick="askCouncil()" id="askBtn" style="padding:2px 8px;font-size:9.5px">ASK</button></span></div>
     <div id="council" class="scroll" style="max-height:240px">
-      <span class="dim">pick an asset and ASK — Jarvis, Gemini, Groq, indicators,
+      <span class="dim">pick an asset and ASK — Chronos, Gemini, Groq, indicators,
       strategies, patterns and news all vote</span></div>
   </div>
 
   <div class="panel">
-    <div class="hd"><span>🤖 JARVIS ACTIVITY</span><span id="actCount">--</span></div>
+    <div class="hd"><span>🤖 CHRONOS ACTIVITY</span><span id="actCount">--</span></div>
     <div id="activity" class="feed"></div>
     <div class="hd" style="margin-top:8px"><span>📕 TRADE JOURNAL</span><span id="jrnStats">--</span></div>
     <div id="journal" class="scroll" style="max-height:180px"></div>
@@ -301,8 +301,8 @@ const DEF_SYMS=['BTCUSDT','ETHUSDT','SOLUSDT','XAUUSD','EURUSD','NIFTY50','AAPL'
 let panes=[];   // {sym, tf, chart, series, vol, lines[], root, els}
 
 function paneState(){return panes.map(p=>({sym:p.sym,tf:p.tf}));}
-function saveGrid(){localStorage.setItem('jarvis_grid',JSON.stringify({n:panes.length,panes:paneState()}));}
-function loadGrid(){try{return JSON.parse(localStorage.getItem('jarvis_grid'))}catch(e){return null}}
+function saveGrid(){localStorage.setItem('chronos_grid',JSON.stringify({n:panes.length,panes:paneState()}));}
+function loadGrid(){try{return JSON.parse(localStorage.getItem('chronos_grid'))}catch(e){return null}}
 
 function buildGrid(n, saved){
   panes.forEach(p=>{try{p.chart.remove()}catch(e){}});
@@ -465,8 +465,8 @@ async function refreshStatus(){
     $('k-pnl').className='v '+(pnl>=0?'pos':'neg');
     $('k-pos').textContent=s.open_positions.length;
     $('k-sig').textContent=s.signals_waiting;
-    $('k-brain').textContent=s.jarvis.samples_trained;
-    $('k-acc').textContent=s.jarvis.accuracy!=null?s.jarvis.accuracy+'%':'—';
+    $('k-brain').textContent=s.chronos.samples_trained;
+    $('k-acc').textContent=s.chronos.accuracy!=null?s.chronos.accuracy+'%':'—';
     const openM=Object.values(act.markets||{}).filter(m=>m.open).length;
     $('k-open').textContent=openM+'/'+Object.keys(act.markets||{}).length;
     if(document.activeElement.tagName!=='INPUT'&&document.activeElement.tagName!=='SELECT'){
@@ -479,13 +479,13 @@ async function refreshStatus(){
     $('k-cap').textContent=s.trade_capital>0?Number(s.trade_capital).toLocaleString():'FULL';
     $('autoWrap').style.borderColor=s.auto_trade?'var(--green)':'var(--border2)';
     $('autoWrap').style.color=s.auto_trade?'var(--green)':'var(--dim2)';
-    /* jarvis says */
+    /* chronos says */
     let say=[];
-    if(s.jarvis.bootstrapping)say.push('Training my brain on history…');
+    if(s.chronos.bootstrapping)say.push('Training my brain on history…');
     if(s.signals_waiting)say.push(`${s.signals_waiting} setup(s) armed — one click places the trade.`);
     if(s.open_positions.length)say.push(`Managing ${s.open_positions.length} live position(s) (${pnl>=0?'+':''}${pnl.toFixed(2)}).`);
     if(!say.length)say.push(`Scanning ${openM} open markets on ${s.interval} for the next setup…`);
-    $('jsay').textContent='JARVIS ▸ '+say.join(' ');
+    $('jsay').textContent='CHRONOS ▸ '+say.join(' ');
     renderSignals(sig,s);
     renderPositions(s);
     renderJournal(jrn);
@@ -606,7 +606,7 @@ async function askCouncil(){
   try{
     const a=await jpost('/api/analyze/'+encodeURIComponent(sym));
     const v=a.verdict;
-    const names={jarvis:'JARVIS',gemini:'GEMINI',groq:'GROQ',forecaster:'FORECAST',micro:'MICRO',qwen_micro:'QWEN-OB',
+    const names={chronos:'CHRONOS',gemini:'GEMINI',groq:'GROQ',forecaster:'FORECAST',micro:'MICRO',qwen_micro:'QWEN-OB',
       indicators:'INDIC',strategies:'STRAT',patterns:'PATTRN',news:'NEWS'};
     let bars='';
     for(const k of Object.keys(names)){
@@ -785,7 +785,7 @@ async function refreshViewer(){
       const m=STATUS.markets&&STATUS.markets[V.sym];
       $('v-badge').innerHTML=m&&m.open===false?'<span class="badge closed">MARKET CLOSED</span>':'<span class="badge buy" style="background:#06281c">LIVE</span>';
       const an=STATUS.analysis&&STATUS.analysis[V.sym];
-      $('v-verdict').innerHTML=an?`JARVIS verdict: <b class="${an.dir==='UP'?'up':'down'}">${an.dir} ${Math.round(an.conf)}%</b>`:'';
+      $('v-verdict').innerHTML=an?`CHRONOS verdict: <b class="${an.dir==='UP'?'up':'down'}">${an.dir} ${Math.round(an.conf)}%</b>`:'';
     }
     /* draw trades on the viewer chart */
     V.lines.forEach(l=>{try{V.series.removePriceLine(l)}catch(e){}});
@@ -839,7 +839,7 @@ function renderBacktest(s){
     PF ${s.profit_factor??'--'} · expect ${s.expectancy??'--'}/trade</div>`;
   if(s.tuning_notes&&s.tuning_notes.length){
     html+=`<div class="dim" style="margin-top:4px">SELF-HEAL:</div>`;
-    for(const n of s.tuning_notes)html+=`<div class="f-jarvis">▸ ${n}</div>`;
+    for(const n of s.tuning_notes)html+=`<div class="f-chronos">▸ ${n}</div>`;
   }
   html+=`<div class="dim" style="margin-top:4px">loading member scoreboard…</div>`;
   $('backtest').innerHTML=html;
@@ -865,7 +865,7 @@ async function applyWeights(){
   const d=await jpost('/api/apply_tuned_weights');
   toast('⚡ council weights self-healed from evidence');
   let html=`<div class="gold">WEIGHTS TUNED:</div>`;
-  for(const n of (d.notes||[]))html+=`<div class="f-jarvis">▸ ${n}</div>`;
+  for(const n of (d.notes||[]))html+=`<div class="f-chronos">▸ ${n}</div>`;
   if(!(d.notes||[]).length)html+=`<div class="dim">not enough samples yet (need 10+ per member) — run a backtest first</div>`;
   $('backtest').innerHTML=html;
 }

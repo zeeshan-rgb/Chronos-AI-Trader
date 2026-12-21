@@ -1,5 +1,5 @@
 """
-JARVIS - the self-training ML brain.
+CHRONOS - the self-training ML brain.
 
 - Builds a feature vector from indicators / strategies / news sentiment.
 - Predicts direction with an online logistic-regression (SGD) model.
@@ -8,8 +8,8 @@ JARVIS - the self-training ML brain.
        asset and learns from thousands of "did price go up N bars later?"
        samples (this is the initial 'trading knowledge' training).
     2. Online: every closed trade and every resolved prediction is fed back
-       so Jarvis keeps learning from the live market while running.
-- Persists its weights to data_store/jarvis_brain.json so knowledge survives restarts.
+       so Chronos keeps learning from the live market while running.
+- Persists its weights to data_store/chronos_brain.json so knowledge survives restarts.
 """
 import json
 import math
@@ -20,7 +20,7 @@ import time
 from . import config
 from .knowledge import all_rules
 
-BRAIN_PATH = config.DATA_DIR / "jarvis_brain.json"
+BRAIN_PATH = config.DATA_DIR / "chronos_brain.json"
 
 FEATURES = [
     "rsi_norm", "macd_hist_norm", "ema_trend", "price_vs_ema200", "bb_pos",
@@ -121,7 +121,7 @@ def add_price_features(f, candles):
     return f
 
 
-class JarvisBrain:
+class ChronosBrain:
     def __init__(self):
         self.lock = threading.Lock()
         self.w = {k: 0.0 for k in FEATURES}
@@ -259,11 +259,11 @@ class JarvisBrain:
                         except Exception:
                             continue
             if log:
-                log(f"Jarvis bootstrap: multi-timeframe training on {asset['symbol']}")
+                log(f"Chronos bootstrap: multi-timeframe training on {asset['symbol']}")
         with self.lock:
             self.bootstrap_done = True
         self.save()
         return total
 
 
-BRAIN = JarvisBrain()
+BRAIN = ChronosBrain()

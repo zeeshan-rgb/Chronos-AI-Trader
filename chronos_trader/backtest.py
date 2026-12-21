@@ -1,6 +1,6 @@
 """
 BACKTESTER - replays history through the full analysis stack
-(indicators + 8 strategies + patterns + regime + Jarvis; LLMs excluded
+(indicators + 8 strategies + patterns + regime + Chronos; LLMs excluded
 for speed/costlessness) and simulates the COMPLETE trade lifecycle:
 
   signal (conf >= threshold, HTF-aligned) -> entry -> noise-floor SL /
@@ -11,13 +11,13 @@ Then the scoreboard reads the results and auto-tunes council weights
 ("self-healing backtest").
 
 Run via /api/backtest or:
-    python -m jarvis_trader.backtest BTCUSDT ETHUSDT --interval 5m
+    python -m chronos_trader.backtest BTCUSDT ETHUSDT --interval 5m
 """
 import time
 import uuid
 
 from . import (config, feeds, indicators, strategies, patterns,
-               regime as regime_mod, jarvis, memory, council)
+               regime as regime_mod, chronos_brain, memory, council)
 
 MIN_SL_PCT = {"crypto": 0.0040, "forex": 0.0015, "stock": 0.0045,
               "index": 0.0030, "futures": 0.0035, "fund": 0.0040}
@@ -40,14 +40,14 @@ def _analyze_bar(asset, window, interval):
         sum(s["score"] for s in strat["strategies"]) /
         max(len(strat["strategies"]), 1), 1)
 
-    f = jarvis.build_features(snap, strat, 0.0, pat)
-    jarvis.add_price_features(f, window)
-    j_score, _ = jarvis.BRAIN.predict(f)
+    f = chronos_brain.build_features(snap, strat, 0.0, pat)
+    chronos_brain.add_price_features(f, window)
+    j_score, _ = chronos_brain.BRAIN.predict(f)
 
     members = {"indicators": snap["indicator_score"],
                "strategies": strat["strategy_score"],
                "patterns": pat["pattern_score"],
-               "jarvis": j_score}
+               "chronos": j_score}
     num = den = 0.0
     votes = []
     for name, sc in members.items():

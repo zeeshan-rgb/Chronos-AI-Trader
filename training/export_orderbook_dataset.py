@@ -32,14 +32,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from jarvis_trader import config                       # noqa: E402
-from jarvis_trader.micro import microfeatures, labeler  # noqa: E402
+from chronos_trader import config                       # noqa: E402
+from chronos_trader.micro import microfeatures, labeler  # noqa: E402
 
 MICRO_DIR = config.DATA_DIR / "micro"
 OUT = Path(__file__).parent / "orderbook_dataset.jsonl"
 
 SYSTEM = (
-    "You are MICRO-JARVIS, a market-microstructure trading model. "
+    "You are MICRO-CHRONOS, a market-microstructure trading model. "
     "You receive the ORDER-BOOK SEQUENCE - how the book and trade flow "
     "evolved over the last 60 seconds (T-60s to NOW) - for one market. "
     "Read the evolution (liquidity appearing/pulling, aggression building, "
@@ -162,7 +162,7 @@ def main():
             labeler.label(sym)
         if not lab.exists():
             print(f"[export] no data for {sym} - run the recorder first:")
-            print(f"         python -m jarvis_trader.micro.recorder {sym}")
+            print(f"         python -m chronos_trader.micro.recorder {sym}")
             continue
         rows = [json.loads(l) for l in open(lab, encoding="utf-8")]
         # index rows by time for sequence lookback

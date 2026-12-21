@@ -15,6 +15,6 @@ echo ============================================================
 echo.
 
 REM Run the app
-python run.py
+"%~dp0.venv\Scripts\python.exe" run.py
 
 pause

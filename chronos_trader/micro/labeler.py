@@ -16,7 +16,7 @@ because labels are only used as targets, never as inputs):
 Defaults per discussion: BTC TP=12bps SL=8bps 5min; ETH slightly wider.
 
 Output: <SYMBOL>_labeled.jsonl  (feature row + "y" + realized path info)
-Run:    python -m jarvis_trader.micro.labeler BTCUSDT
+Run:    python -m chronos_trader.micro.labeler BTCUSDT
 """
 import json
 import sys

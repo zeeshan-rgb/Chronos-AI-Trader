@@ -9,7 +9,7 @@ then runs: features -> labels -> training -> prediction.
 If the model learns the planted pattern significantly better than chance,
 the pipeline is proven correct end-to-end.
 
-Run: python -m jarvis_trader.micro.test_synthetic
+Run: python -m chronos_trader.micro.test_synthetic
 """
 import json
 import random

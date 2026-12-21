@@ -5,7 +5,7 @@ Execution engine.
 - When the AI council's confidence >= threshold, auto-places a trade with
   auto TP / SL (ATR based), breakeven move at +1R and ATR trailing stop.
 - Paper broker executes against live prices; every closed trade is fed
-  back into Jarvis's brain (online self-training).
+  back into Chronos's brain (online self-training).
 - Emits a command queue for external executors:
     * TradingView alert/webhook bridge
     * MT5 Expert Advisor bridge (polls /mt5/commands)
@@ -18,7 +18,7 @@ import threading
 import time
 import uuid
 
-from . import config, feeds, council, jarvis, news, market_hours
+from . import config, feeds, council, chronos_brain, news, market_hours
 
 STATE_PATH = config.DATA_DIR / "trader_state.json"
 JOURNAL_PATH = config.DATA_DIR / "trade_journal.json"
@@ -102,7 +102,7 @@ class TradingEngine:
         self.lock = threading.RLock()
         self.running = False
         self.scan_idx = 0
-        self.jarvis_bootstrapping = False
+        self.chronos_bootstrapping = False
         self.pending_predictions = []    # live-learning: predictions awaiting resolution
         self.live_lessons = 0
         self.activity = []               # live "what am I doing right now" feed
@@ -193,7 +193,7 @@ class TradingEngine:
         with self.lock:
             self.logs.append({"ts": time.time(), "msg": msg})
             self.logs = self.logs[-400:]
-        print(f"[jarvis-trader] {msg}", flush=True)
+        print(f"[chronos-trader] {msg}", flush=True)
 
     def _load(self):
         try:
@@ -223,18 +223,18 @@ class TradingEngine:
         if self.running:
             return
         self.running = True
-        threading.Thread(target=self._bootstrap_jarvis, daemon=True).start()
+        threading.Thread(target=self._bootstrap_chronos, daemon=True).start()
         threading.Thread(target=self._price_loop, daemon=True).start()
         threading.Thread(target=self._council_loop, daemon=True).start()
         threading.Thread(target=self._news_loop, daemon=True).start()
         threading.Thread(target=self._live_learn_loop, daemon=True).start()
-        # HF models (FinBERT sentiment + Chronos forecaster) load in the
+        # HF models (FinBERT sentiment + Chronos-Bolt forecaster) load in the
         # background if installed; the bot runs fine without them
         try:
             from . import hf_models
             hf_models.warmup_async()
             self.log("HF models warming up in background (FinBERT news "
-                     "sentiment + Chronos forecaster) - install with "
+                     "sentiment + Chronos-Bolt forecaster) - install with "
                      "'pip install -r requirements-ai.txt' if missing")
         except Exception:
             pass
@@ -248,17 +248,17 @@ class TradingEngine:
         self.log("Engine started: live tracking " +
                  f"{len(config.WATCHLIST)} assets across crypto/stocks/forex/futures/indices/funds")
 
-    def _bootstrap_jarvis(self):
-        if jarvis.BRAIN.bootstrap_done and jarvis.BRAIN.samples_trained > 200:
-            self.log(f"Jarvis brain loaded: {jarvis.BRAIN.samples_trained} samples, "
-                     f"live feedback={jarvis.BRAIN.live_feedback}, accuracy={jarvis.BRAIN.accuracy}%")
+    def _bootstrap_chronos(self):
+        if chronos_brain.BRAIN.bootstrap_done and chronos_brain.BRAIN.samples_trained > 200:
+            self.log(f"Chronos brain loaded: {chronos_brain.BRAIN.samples_trained} samples, "
+                     f"live feedback={chronos_brain.BRAIN.live_feedback}, accuracy={chronos_brain.BRAIN.accuracy}%")
             return
-        self.jarvis_bootstrapping = True
-        self.log("Jarvis AUTO-TRAIN: bootstrapping on historical candles of all watchlist assets...")
-        n = jarvis.BRAIN.bootstrap_train(feeds.get_candles, config.WATCHLIST, log=self.log)
-        self.jarvis_bootstrapping = False
-        self.log(f"Jarvis AUTO-TRAIN complete: learned from {n} historical samples "
-                 f"(total {jarvis.BRAIN.samples_trained}) + built-in knowledge base")
+        self.chronos_bootstrapping = True
+        self.log("Chronos AUTO-TRAIN: bootstrapping on historical candles of all watchlist assets...")
+        n = chronos_brain.BRAIN.bootstrap_train(feeds.get_candles, config.WATCHLIST, log=self.log)
+        self.chronos_bootstrapping = False
+        self.log(f"Chronos AUTO-TRAIN complete: learned from {n} historical samples "
+                 f"(total {chronos_brain.BRAIN.samples_trained}) + built-in knowledge base")
 
     # -------------------------------------------------------------- #
     def _news_loop(self):
@@ -456,15 +456,15 @@ class TradingEngine:
         self.act("trade", f"CLOSED {p['symbol']} {p['side']}: {reason}, "
                  f"PnL {p['pnl']:+.2f} -> journaled")
         self._journal_trade(p, price, reason)
-        # feed the outcome back into Jarvis (online self-training)
+        # feed the outcome back into Chronos (online self-training)
         feats = p["meta"].get("features")
         if feats:
             went_up = (price > p["entry"])
             pred_up = p["side"] == "BUY"
-            jarvis.BRAIN.feedback(feats, went_up, pred_up)
-            self.log(f"Jarvis learned from trade outcome "
-                     f"(live feedback #{jarvis.BRAIN.live_feedback}, "
-                     f"accuracy {jarvis.BRAIN.accuracy}%)")
+            chronos_brain.BRAIN.feedback(feats, went_up, pred_up)
+            self.log(f"Chronos learned from trade outcome "
+                     f"(live feedback #{chronos_brain.BRAIN.live_feedback}, "
+                     f"accuracy {chronos_brain.BRAIN.accuracy}%)")
         self.save()
 
     def _journal_trade(self, p, exit_price, reason):
@@ -530,9 +530,9 @@ class TradingEngine:
     def _live_learn_loop(self):
         """
         Continuous live-market training: every council analysis registers a
-        prediction (features + direction + price). ~30 minutes later Jarvis
+        prediction (features + direction + price). ~30 minutes later Chronos
         checks what the live market actually did and trains on the outcome -
-        so Jarvis keeps learning from real market movements even when no
+        so Chronos keeps learning from real market movements even when no
         trade was placed.
         """
         while self.running:
@@ -552,17 +552,17 @@ class TradingEngine:
                     continue
                 went_up = q["price"] > pr["price"]
                 pred_up = pr["direction"] == "UP"
-                jarvis.BRAIN.feedback(pr["features"], went_up, pred_up)
+                chronos_brain.BRAIN.feedback(pr["features"], went_up, pred_up)
                 self.live_lessons += 1
                 move = (q["price"] / pr["price"] - 1) * 100
                 hit = "correct" if went_up == pred_up else "wrong"
-                self.log(f"Jarvis live-lesson #{self.live_lessons}: {pr['symbol']} "
+                self.log(f"Chronos live-lesson #{self.live_lessons}: {pr['symbol']} "
                          f"predicted {pr['direction']}, market moved {move:+.2f}% "
-                         f"({hit}) - accuracy now {jarvis.BRAIN.accuracy}%")
-                self.act("jarvis", f"live-lesson #{self.live_lessons}: {pr['symbol']} "
+                         f"({hit}) - accuracy now {chronos_brain.BRAIN.accuracy}%")
+                self.act("chronos", f"live-lesson #{self.live_lessons}: {pr['symbol']} "
                          f"prediction {pr['direction']} was {hit} "
                          f"(market {move:+.2f}%) - brain retrained, "
-                         f"accuracy {jarvis.BRAIN.accuracy}%")
+                         f"accuracy {chronos_brain.BRAIN.accuracy}%")
             time.sleep(20)
 
     def _register_prediction(self, verdict):
@@ -609,7 +609,7 @@ class TradingEngine:
                     continue
                 use_llms = (self.scan_idx % 2 == 1)   # LLM votes every 2nd pass per asset
                 self.act("analyze", f"{asset['symbol']} [{self.interval}]: running AI "
-                         f"council (indicators + 8 strategies + patterns + news + Jarvis"
+                         f"council (indicators + 8 strategies + patterns + news + Chronos"
                          + (" + Gemini + Groq" if use_llms else "") + ")")
                 verdict = council.analyze(asset, use_llms=use_llms, interval=self.interval)
                 with self.lock:
@@ -714,7 +714,7 @@ class TradingEngine:
                 full_v = verdict
                 if not had_llms:
                     self.act("analyze", f"{sym}: accuracy check - asking the FULL "
-                             "council (Jarvis + Gemini + Groq + all engines) "
+                             "council (Chronos + Gemini + Groq + all engines) "
                              f"for >= {self.auto_min_conf:.0f}% agreement")
                     try:
                         full_v = council.analyze(asset, use_llms=True,
@@ -740,7 +740,7 @@ class TradingEngine:
                 else:
                     self.act("signal", f"{sym}: ACCURACY GATE PASSED "
                              f"{fv['confidence']:.0f}% >= {self.auto_min_conf:.0f}% "
-                             f"(all engines + Jarvis + Gemini + Groq agree "
+                             f"(all engines + Chronos + Gemini + Groq agree "
                              f"{fv['direction']})")
                     # refresh signal plan with the full verdict
                     with self.lock:
@@ -800,7 +800,7 @@ class TradingEngine:
     def _update_final_setup(self):
         """
         After collecting scores from EVERYTHING (indicators, strategies,
-        patterns, news, Jarvis, Gemini, Groq) across all OPEN markets,
+        patterns, news, Chronos, Gemini, Groq) across all OPEN markets,
         generate ONE final trade setup - the single best BUY or SELL
         right now on the selected timeframe, with its TP and SL.
         """
@@ -863,7 +863,7 @@ class TradingEngine:
                                f"(strength {htf.get('strength', 0):.1f})")
             else:
                 reasons.append(f"⚠ counter-trend vs {htf['tf']} - reduced confidence")
-        for name in ("jarvis", "gemini", "groq", "patterns", "strategies",
+        for name in ("chronos", "gemini", "groq", "patterns", "strategies",
                      "indicators", "news"):
             mem = m.get(name)
             if not mem or mem.get("score") is None:
@@ -876,8 +876,8 @@ class TradingEngine:
             elif name == "patterns" and det.get("found"):
                 top = det["found"][0]
                 reasons.append(f"Pattern: {top['name']} ({top['dir']}, {top['score']:+.0f})")
-            elif name == "jarvis":
-                reasons.append(f"Jarvis ML: {'agrees' if agrees else 'disagrees'} "
+            elif name == "chronos":
+                reasons.append(f"Chronos ML: {'agrees' if agrees else 'disagrees'} "
                                f"({sc:+.0f}, prob_up {det.get('prob_up', '?')})")
             elif name == "news" and det.get("titles"):
                 reasons.append(f"News: {det['titles'][0][:100]}")
@@ -1060,13 +1060,13 @@ class TradingEngine:
                 "equity": round(self.broker.equity, 2),
                 "open_positions": copy.deepcopy(list(self.broker.positions.values())),
                 "closed_trades": copy.deepcopy(self.broker.history[-40:][::-1]),
-                "jarvis": {
-                    "samples_trained": jarvis.BRAIN.samples_trained,
-                    "live_feedback": jarvis.BRAIN.live_feedback,
+                "chronos": {
+                    "samples_trained": chronos_brain.BRAIN.samples_trained,
+                    "live_feedback": chronos_brain.BRAIN.live_feedback,
                     "live_lessons": self.live_lessons,
                     "pending_predictions": len(self.pending_predictions),
-                    "accuracy": jarvis.BRAIN.accuracy,
-                    "bootstrapping": self.jarvis_bootstrapping,
+                    "accuracy": chronos_brain.BRAIN.accuracy,
+                    "bootstrapping": self.chronos_bootstrapping,
                 },
                 "llm_status": council.llm_status(),
                 "hf_status": _hf_status(),

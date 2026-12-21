@@ -5,7 +5,7 @@ For a selected asset it asks, in detail, "will this go UP or DOWN?" to:
   - Technical indicators   (vote -100..+100)
   - Rule-based strategies  (vote -100..+100)
   - News sentiment engine  (vote -100..+100)
-  - JARVIS ML brain        (vote -100..+100, self-trained)
+  - CHRONOS ML brain        (vote -100..+100, self-trained)
   - Gemini (Google LLM)    (vote -100..+100 + reasoning)
   - Groq   (Llama-3.3 70B) (vote -100..+100 + reasoning)
 
@@ -19,7 +19,7 @@ import time
 
 import requests
 
-from . import config, feeds, indicators, strategies, patterns, news, jarvis, regime
+from . import config, feeds, indicators, strategies, patterns, news, chronos_brain, regime
 from .knowledge import as_prompt_context
 
 TIMEOUT = 25
@@ -29,10 +29,10 @@ WEIGHTS = {
     "strategies": 1.0,
     "patterns": 1.1,
     "news": 0.8,
-    "jarvis": 1.4,
+    "chronos": 1.4,
     "gemini": 1.1,
     "groq": 1.1,
-    "forecaster": 1.2,     # Chronos time-series foundation model (HF, local)
+    "forecaster": 1.2,     # Amazon Chronos-Bolt time-series foundation model (HF, local)
     "micro": 1.3,          # order-book microstructure model (own-trained, shadow)
     "qwen_micro": 1.2,     # YOUR fine-tuned Qwen order-book brain (via Ollama)
 }
@@ -53,7 +53,7 @@ def _extract_json(text):
             return None
 
 
-def _build_llm_prompt(asset, snap, strat, pat, news_score, news_titles, jarvis_score, interval="5m", reg=None):
+def _build_llm_prompt(asset, snap, strat, pat, news_score, news_titles, chronos_score, interval="5m", reg=None):
     ctx = as_prompt_context(3400)
     ind_lines = json.dumps({k: v for k, v in snap.items() if k not in ("votes",)},
                            default=lambda o: round(o, 5) if isinstance(o, float) else str(o))[:900]
@@ -70,7 +70,7 @@ def _build_llm_prompt(asset, snap, strat, pat, news_score, news_titles, jarvis_s
                      f"A={abcd['A']} B={abcd['B']} C={abcd['C']} -> projected D level = {abcd['D']} "
                      f"(D=(BxC)/A; a reaction/target zone, not an automatic signal)")
     titles = " | ".join(news_titles[:4]) if news_titles else "no fresh relevant headlines"
-    return f"""You are JARVIS, an elite quantitative trading analyst.
+    return f"""You are CHRONOS, an elite quantitative trading analyst.
 
 EXPERT KNOWLEDGE:
 {ctx}
@@ -83,7 +83,7 @@ LIVE CANDLESTICK & CHART PATTERNS DETECTED: {pat_lines} (aggregate pattern score
 MARKET REGIME: {(reg or {}).get('regime', 'unknown')} - {(reg or {}).get('why', '')} (adapt: trend-follow in trends, fade extremes in ranges, reduce exposure in high volatility)
 NEWS SENTIMENT SCORE: {news_score} (-100 bearish .. +100 bullish)
 RECENT HEADLINES: {titles}
-JARVIS ML MODEL SCORE: {jarvis_score}
+CHRONOS ML MODEL SCORE: {chronos_score}
 
 Respond with ONLY a JSON object, no markdown:
 {{"direction": "UP" or "DOWN", "score": <integer -100 to 100, negative=down conviction, positive=up conviction>, "confidence": <0-100>, "reason": "<one concise sentence>"}}"""
@@ -236,9 +236,9 @@ def analyze(asset, use_llms=True, interval="5m"):
     threading.Thread(target=news.ENGINE.refresh, daemon=True).start()
     news_score, n_rel, titles = news.ENGINE.asset_sentiment(asset["symbol"])
 
-    f = jarvis.build_features(snap, strat, news_score, pat)
-    jarvis.add_price_features(f, candles)
-    jarvis_score, prob_up = jarvis.BRAIN.predict(f)
+    f = chronos_brain.build_features(snap, strat, news_score, pat)
+    chronos_brain.add_price_features(f, candles)
+    chronos_score, prob_up = chronos_brain.BRAIN.predict(f)
 
     members = {
         "indicators": {"score": snap["indicator_score"], "detail": snap["votes"]},
@@ -253,11 +253,11 @@ def analyze(asset, use_llms=True, interval="5m"):
                                 "bearish": pat["bearish_count"]}},
         "news": {"score": news_score,
                  "detail": {"relevant_headlines": n_rel, "titles": titles[:3]}},
-        "jarvis": {"score": jarvis_score,
+        "chronos": {"score": chronos_score,
                    "detail": {"prob_up": round(prob_up, 3),
-                              "samples_trained": jarvis.BRAIN.samples_trained,
-                              "live_feedback": jarvis.BRAIN.live_feedback,
-                              "accuracy": jarvis.BRAIN.accuracy}},
+                              "samples_trained": chronos_brain.BRAIN.samples_trained,
+                              "live_feedback": chronos_brain.BRAIN.live_feedback,
+                              "accuracy": chronos_brain.BRAIN.accuracy}},
     }
 
     # FORECASTER: Chronos time-series foundation model (HF, runs locally).
@@ -309,7 +309,7 @@ def analyze(asset, use_llms=True, interval="5m"):
 
     gem_reason = groq_reason = None
     if use_llms:
-        prompt = _build_llm_prompt(asset, snap, strat, pat, news_score, titles, jarvis_score, interval, reg)
+        prompt = _build_llm_prompt(asset, snap, strat, pat, news_score, titles, chronos_score, interval, reg)
         results = {}
 
         def run(name, fn):
