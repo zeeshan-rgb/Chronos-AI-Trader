@@ -1,0 +1,504 @@
+/* The trading desk. Loaded after the terminal's own script and uses its
+   helpers ($, fmt, toast, openViewer). Every value comes from /api; when there
+   is no data the section says so. */
+'use strict';
+(() => {
+/* ---------------- text: everything is escaped unless made by h`` ---------- */
+class Html { constructor(s) { this.s = s; } toString() { return this.s; } }
+const put = v => v instanceof Html ? v.s : Array.isArray(v) ? v.map(put).join('')
+  : v == null || v === false ? '' : esc(v);
+const h = (t, ...v) => new Html(t.reduce((a, s, i) => a + put(v[i - 1]) + s));
+
+async function api(path, body, method) {
+  const r = await fetch('/api/v2/' + path, { method: method || (body ? 'POST' : 'GET'),
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { location.href = '/login'; }
+  const d = await r.json();
+  if (!r.ok) {
+    const e = d.detail || d.error || `error ${r.status}`;
+    throw new Error(Array.isArray(e) ? e.map(x => `${x.loc.at(-1)}: ${x.msg}`).join('; ') : e);
+  }
+  return d;
+}
+
+/* ---------------- small pieces ---------------- */
+const num = (x, d = 2) => x == null ? '--' : Number(x).toLocaleString(undefined,
+  { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = (x, d = 0) => x == null ? '--' : num(100 * x, d) + '%';
+const signed = (x, d = 2, u = '') => x == null ? '--' : (x > 0 ? '+' : '') + num(x, d) + u;
+const usd = x => x == null ? '--' : (x > 0 ? '+' : x < 0 ? '-' : '') + '$' + num(Math.abs(x));
+const words = s => String(s || '').replace(/_/g, ' ');
+const at = t => t ? new Date(t * 1000).toLocaleString() : '--';
+const ago = t => { if (!t) return 'never'; const s = Math.max(0, Date.now() / 1000 - t);
+  return s < 90 ? Math.round(s) + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago'
+    : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; };
+const none = t => h`<div class="none">${t}</div>`;
+const tag = (t, k = '') => h`<span class="tag ${k}">${t}</span>`;
+const side = s => h`<b class="${s === 'BUY' ? 'up' : 'down'}">${s}</b>`;
+const sign = (x, d, u) => h`<span class="${x > 0 ? 'up' : x < 0 ? 'down' : ''}">${signed(x, d, u)}</span>`;
+const source = s => s === 'SIMULATED' ? tag('SIMULATED', 'bad') : s || '--';
+const tile = (l, v) => h`<div class="tile"><b>${v}</b><span>${l}</span></div>`;
+const kv = o => h`<div class="kv">${Object.entries(o).map(([k, v]) =>
+  h`<div><span>${k}</span> ${v}</div>`)}</div>`;
+const btn = (t, act, arg = '', cls = '') =>
+  h`<button class="${cls}" data-act="${act}" data-arg="${arg}">${t}</button>`;
+const list = a => h`<ul>${(a || []).map(x => h`<li>${x}</li>`)}</ul>`;
+/* columns: [title, row => cell, numeric?] */
+const table = (rows, cols, empty) => !rows.length ? none(empty) : h`<div class="tw"><table><thead><tr>
+  ${cols.map(c => h`<th class="${c[2] ? 'num' : ''}">${c[0]}</th>`)}</tr></thead><tbody>
+  ${rows.map(r => h`<tr>${cols.map(c => h`<td class="${c[2] ? 'num' : ''}">${c[1](r)}</td>`)}</tr>`)}
+  </tbody></table></div>`;
+const STATE = { confirmed: 'good', filled: 'good', closed: 'info', potential: 'amber',
+  awaiting_approval: 'amber', queued: 'amber', sent: 'amber', approved: 'amber', submitting: 'amber',
+  blocked: 'bad', failed: 'bad', unknown: 'bad', invalidated: 'bad' };
+const state = s => tag(words(s), STATE[s] || '');
+
+/* one line with optional band; hover shows the values; the table is the fallback */
+const charts = {};
+let chartNo = 0;
+function line(points, { band, unit = '', label, x = i => i + 1 }) {
+  if (points.length < 2) return '';
+  const W = 860, H = 200, L = 58, R = 12, T = 10, B = 22, id = 'c' + chartNo++;
+  const all = [...points, ...(band ? band.flat() : []), 0];
+  let lo = Math.min(...all), hi = Math.max(...all);
+  if (hi === lo) hi = lo + 1;
+  const X = i => L + (W - L - R) * i / (points.length - 1);
+  const Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const path = a => a.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join('');
+  charts[id] = { points, band, unit, x, X, L, W, R };
+  const grid = [lo, 0, hi].filter((v, i, a) => a.indexOf(v) === i &&
+    (v === 0 || Math.abs(Y(v) - Y(0)) > 14));
+  return h`<div class="chart" data-chart="${id}"><svg viewBox="0 0 ${W} ${H}" role="img"
+    aria-label="${label}">${grid.map(v => h`<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"
+      stroke="${v === 0 ? '#23405f' : '#16233c'}"/><text x="${L - 6}" y="${Y(v) + 3}" text-anchor="end"
+      font-size="10" fill="#8ba3c4">${num(v, Math.abs(hi - lo) < 10 ? 1 : 0)}${unit}</text>`)}
+    ${band ? h`<path d="${path(band.map(b => b[1]))}${band.map((b, i) => [i, b[0]]).reverse().map(([i, v]) =>
+      `L${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join('')}Z" fill="#3987e5" opacity=".18"/>` : ''}
+    <path d="${path(points)}" fill="none" stroke="#3987e5" stroke-width="2" stroke-linejoin="round"/>
+    <text x="${L}" y="${H - 6}" font-size="10" fill="#8ba3c4">${x(0)}</text>
+    <text x="${W - R}" y="${H - 6}" text-anchor="end" font-size="10" fill="#8ba3c4">${x(points.length - 1)}</text>
+    <line class="cur" y1="${T}" y2="${H - B}" stroke="#8ba3c4" visibility="hidden"/></svg>
+    <div class="tip"></div></div>`;
+}
+document.addEventListener('mousemove', e => {
+  document.querySelectorAll('.chart .tip').forEach(t => { t.style.display = 'none'; });
+  document.querySelectorAll('.chart .cur').forEach(c => c.setAttribute('visibility', 'hidden'));
+  const el = e.target.closest && e.target.closest('[data-chart]'), c = el && charts[el.dataset.chart];
+  if (!c) return;
+  const box = el.getBoundingClientRect(), px = (e.clientX - box.left) * c.W / box.width;
+  const n = c.points.length, i = Math.max(0, Math.min(n - 1,
+    Math.round((px - c.L) / (c.W - c.L - c.R) * (n - 1))));
+  const cur = el.querySelector('.cur'), tip = el.querySelector('.tip');
+  cur.setAttribute('x1', c.X(i)); cur.setAttribute('x2', c.X(i)); cur.setAttribute('visibility', 'visible');
+  tip.textContent = `${c.x(i)}: ${num(c.points[i])}${c.unit}` +
+    (c.band ? ` (90% of runs: ${num(c.band[i][0])} to ${num(c.band[i][1])}${c.unit})` : '');
+  tip.style.display = 'block';
+  const left = c.X(i) * box.width / c.W;
+  tip.style.left = Math.min(left + 8, box.width - tip.offsetWidth) + 'px';
+});
+
+/* ---------------- shared views ---------------- */
+const symbols = () => WATCH.map(a => h`<option>${a.symbol}</option>`);
+const plan = c => h`${fmt(c.entry)} / <span class="down">${fmt(c.stop)}</span> /
+  <span class="up">${fmt(c.targets.at(-1))}</span>`;
+const groups = (g, what) => table(Object.entries(g || {}), [[what, r => words(r[0])],
+  ['Trades', r => r[1].trades, 1], ['Won', r => pct(r[1].win_rate), 1],
+  ['Average', r => sign(r[1].expectancy_r, 2, 'R'), 1], ['Total', r => sign(r[1].total_r, 1, 'R'), 1]],
+  'No closed trades yet.');
+const range = c => c ? `${signed(c[0])}R to ${signed(c[1])}R` : '--';
+
+function simResult(s) {
+  if (!s) return '';
+  const m = s.metrics;
+  if (s.status !== 'ok') return h`<div class="note">Not enough data: ${s.warnings.join('; ')}</div>`;
+  return h`<div class="tiles">${tile('target first', pct(m.first_touch.target, 1))}
+    ${tile('stop first', pct(m.first_touch.stop, 1))}${tile('neither in time', pct(m.first_touch.neither, 1))}
+    ${tile('needed to break even', pct(m.break_even_target_share, 1))}
+    ${tile('average result', signed(m.expectancy_r, 3, 'R'))}</div>
+    <div class="meta">${num(s.runs, 0)} runs, seed ${s.seed}, ${m.horizon_candles} candles ahead,
+    ${m.days_of_history} days of history. A simulation, not a forecast.</div>
+    ${s.warnings.map(w => h`<div class="note">${w}</div>`)}
+    <details><summary>Assumptions</summary>${list(s.assumptions)}</details>`;
+}
+
+function ticket(o) {
+  const i = o.intent || {}, z = o.size, p = o.plan, left = Math.max(0, Math.round(o.expires - Date.now() / 1000));
+  const open = o.state === 'awaiting_approval';
+  return h`<div class="card"><div class="row" style="margin-top:0">${side(p.side)} <b>${o.symbol}</b>
+    ${state(o.state)} ${tag(o.adapter === 'paper' ? 'PAPER' : 'MT5', o.adapter === 'paper' ? 'info' : 'amber')}
+    <span class="meta">${words(o.strategy)}, ${o.interval}, price from ${source(o.data_source)}</span>
+    ${open ? h`<span class="meta">expires in ${left} s</span>` : ''}</div>
+    ${o.reason ? h`<div class="note">${o.reason}</div>` : ''}
+    ${kv({ Quantity: `${fmt(z.qty)} ${z.unit}`, 'Loss at the stop, costs in': `$${num(z.risk_amount)} (${num(z.risk_pct)}%)`,
+      'Price now, costs in': fmt(p.entry), 'Accepted price range': i.price_low ? `${fmt(i.price_low)} to ${fmt(i.price_high)}` : '--',
+      Stop: `${fmt(p.stop)} (${p.stop_rule})`, Target: fmt(p.target),
+      'Position value': '$' + num(z.notional), 'Estimated costs': '$' + num(z.est_costs), 'Size limited by': z.limited_by })}
+    <div class="meta">Takes ${pct(p.partial_fraction)} off at ${p.partial_at_r}R and moves the stop to the entry,
+      ${pct(p.partial2_fraction)} of the rest at ${p.partial2_at_r}R, trails from ${p.trail_start_r}R.
+      ${p.flat_by ? h` Closes before the market does, at ${at(p.flat_by)}.` : ''}
+      ${o.adapter === 'mt5' ? h` <b class="gold">On MT5 only the stop and target are used; there are no partial exits.</b>` : ''}</div>
+    <details><summary>Risk check: ${o.risk.verdict} (${o.risk.rules.filter(r => r.ok).length} of ${o.risk.rules.length} rules)</summary>
+      ${list(o.risk.rules.map(r => `${r.ok ? '✔' : '✖'} ${r.rule}: ${r.detail ?? ''}`))}</details>
+    ${o.fingerprint ? h`<div class="meta">Fingerprint ${o.fingerprint.slice(0, 12)}. Any change to the order cancels this approval.</div>` : ''}
+    <div class="row">${open ? [btn('✔ Approve this order', 'approve', o.id, 'primary'), btn('Decline', 'decline', o.id, 'danger')] : ''}
+      ${btn('History', 'trace', o.trace_id)}</div></div>`;
+}
+
+/* ---------------- the sections ---------------- */
+const cache = {};          /* orders by id, for approving exactly what was shown */
+let sizeOut = '', picked = '', traceOut = '', issues = null;
+
+const S = {
+  scanner: { name: 'Market Scanner', every: 5000,
+    top: () => h`<h2>Market Scanner</h2><p>Checks the selected markets for 13 kinds of setup, on completed
+      candles only. A scan never places a trade.</p><div class="row">${btn('Scan now', 'scan', '', 'primary')}</div>`,
+    load: async () => [await api('overview'), await (await fetch('/api/market')).json(), await api('candidates')],
+    view: ([o, m, c]) => { const n = {}; c.candidates.filter(x => ['potential', 'confirmed'].includes(x.status))
+        .forEach(x => { n[x.symbol] = (n[x.symbol] || 0) + 1; });
+      return h`<div class="tiles">${tile('last scan', o.scan.running ? 'running' : ago(o.scan.ts))}
+        ${tile('markets checked', o.scan.checked)}${tile('new setups', o.scan.found)}
+        ${tile('waiting', o.candidates.potential)}${tile('confirmed', o.candidates.confirmed)}</div>
+      ${Object.keys(o.scan.skipped || {}).length ? h`<details><summary>Skipped markets
+        (${Object.values(o.scan.skipped).reduce((x, y) => x + y, 0)})</summary>${list(Object.entries(o.scan.skipped).map(([k, v]) => `${k}: ${v}`))}</details>` : ''}
+      ${table((m.market || []).filter(x => !x.unselected), [['Market', x => h`<b>${x.symbol}</b> <span class="meta">${x.type}</span>`],
+        ['Price', x => fmt(x.price), 1], ['Change, 60 candles', x => sign(x.change_pct, 2, '%'), 1],
+        ['Source', x => source(x.source)], ['Updated', x => ago(x.ts)],
+        ['Market', x => x.market_open == null ? '--' : x.market_open ? tag('open', 'good') : tag('closed')],
+        ['Active setups', x => n[x.symbol] || 0, 1], ['', x => btn('Chart', 'chart', x.symbol)]],
+        'No market data yet. The engine fills this in within a minute of starting.')}`; } },
+
+  candidates: { name: 'Trade Candidates', every: 5000,
+    top: () => h`<h2>Trade Candidates</h2><p>The setup score ranks setups against each other. It is not the
+      chance of winning. Only confirmed setups can become an order.</p>`,
+    load: () => api('candidates'),
+    view: d => table(d.candidates, [['Market', c => h`${side(c.direction)} <b>${c.symbol}</b> <span class="meta">${c.interval}</span>`],
+      ['Setup', c => h`${words(c.strategy)}<div class="meta">${(c.reasons || []).slice(0, 2).join('; ')}</div>`],
+      ['Score', c => num(c.setup_score, 0), 1], ['Entry / stop / target', plan], ['State', c => state(c.status)],
+      ['Source', c => source(c.data_source)], ['Found', c => ago(c.detected_at)],
+      ['', c => c.status === 'confirmed' ? btn('Prepare order', 'ticket', c.id, 'primary') : btn('History', 'trace', c.trace_id)]],
+      'No setups found yet.') },
+
+  entry: { name: 'Entry Monitor', every: 5000,
+    top: () => h`<h2>Entry Monitor</h2><p>A setup is confirmed when the next completed candle holds the level and
+      no check fails. It expires after four candles.</p>`,
+    load: () => api('candidates'),
+    view: d => { const a = d.candidates.filter(c => ['potential', 'confirmed'].includes(c.status));
+      return a.length ? a.map(c => h`<div class="card">${side(c.direction)} <b>${c.symbol}</b> ${words(c.strategy)}
+        ${state(c.status)} <span class="meta">price ${fmt(c.price_now)}, level ${fmt(c.level)}, expires ${at(c.expires_at)}</span>
+        <p>${c.entry_state ? c.entry_state.reason : 'waiting for the next check'}</p>
+        ${c.entry_state ? list(c.entry_state.checks.map(k => `${k.ok == null ? '–' : k.ok ? '✔' : '✖'} ${k.check}: ${k.detail}`)) : ''}
+        ${c.status === 'confirmed' ? btn('Prepare order', 'ticket', c.id, 'primary') : ''}</div>`)
+        : none('No active setups.'); } },
+
+  exit: { name: 'Exit Planner', every: 5000,
+    top: () => h`<h2>Exit Planner</h2><p>Leave the fields empty to use the setup's own plan. Preparing an order
+      does not place it.</p><div class="row">
+      <label>Confirmed setup<select id="x-c" style="width:240px"></select></label>
+      <label>Stop rule<select id="x-r"><option value="">from the setup</option><option value="atr">ATR multiple</option>
+        <option value="percent">percent</option><option value="price">exact price</option></select></label>
+      <label>Stop value<input id="x-v" type="number" step="any" min="0"></label>
+      <label>Target in R<input id="x-t" type="number" step="0.1" min="0.5"></label>
+      <label>Time limit, minutes<input id="x-m" type="number" min="1"></label>
+      ${btn('Prepare order', 'exitplan', '', 'primary')}</div>`,
+    load: async () => [await api('candidates'), await (await fetch('/api/status')).json()],
+    view: ([d, s]) => { const el = $('x-c'), ok = d.candidates.filter(c => c.status === 'confirmed');
+      if (el && document.activeElement !== el) { const was = el.value;
+        el.innerHTML = put(ok.length ? ok.map(c => h`<option value="${c.id}">${c.symbol} ${c.direction} ${words(c.strategy)}</option>`)
+          : h`<option value="">none confirmed</option>`); if (ok.some(c => c.id === was)) el.value = was; }
+      return h`<h3>Open paper positions and their exits</h3>${table(s.open_positions, [
+        ['Position', p => h`${side(p.side)} <b>${p.symbol}</b>`], ['Entry', p => fmt(p.entry), 1],
+        ['Stop now', p => fmt(p.sl), 1], ['Target', p => fmt(p.tp), 1], ['Left', p => fmt(p.qty), 1],
+        ['Profit', p => sign(p.pnl), 1], ['Stop at entry', p => p.be_moved ? 'yes' : 'no'],
+        ['Closes by', p => p.plan && p.plan.flat_by ? at(p.plan.flat_by) : '--'],
+        ['', p => btn('Close', 'close', p.id, 'danger')]], 'No open positions.')}`; } },
+
+  time: { name: 'Time Machine', every: 2500,
+    top: () => h`<h2>Time Machine</h2><p>Replays the scanner and the live exit rules on past candles with costs,
+      then checks them on data the choice did not see. Past results do not promise future ones.</p>
+      <div class="row"><label>Market<select id="t-s">${symbols()}</select></label>
+      <label>Timeframe<select id="t-i"><option>5m</option><option selected>15m</option><option>30m</option><option>1h</option></select></label>
+      <label>Candles<input id="t-b" type="number" value="2500" min="500" max="5000"></label>
+      <label>Runs<input id="t-n" type="number" value="10000" min="1000" max="50000"></label>
+      <label>Seed<input id="t-seed" type="number" value="1" min="0"></label>
+      <label>Risk per trade %<input id="t-r" type="number" value="1" step="0.1" min="0.1" max="5"></label>
+      <label>Missed winners %<input id="t-miss" type="number" value="0" min="0" max="90"></label>
+      <label>Extra cost, R<input id="t-x" type="number" value="0" step="0.05" min="0" max="1"></label>
+      ${btn('Run study', 'study', '', 'primary')}</div>
+      <div class="row"><label>Or simulate one active setup<select id="t-c" style="width:240px"></select></label>
+      ${btn('Simulate setup', 'simulate')}</div><div id="t-sim"></div>`,
+    load: async () => [await api('study'), await api('candidates')],
+    view: ([d, c]) => { const el = $('t-c'), a = c.candidates.filter(x => ['potential', 'confirmed'].includes(x.status));
+      if (el && document.activeElement !== el) { const was = el.value;
+        el.innerHTML = put(a.length ? a.map(x => h`<option value="${x.id}">${x.symbol} ${x.direction} ${words(x.strategy)}</option>`)
+          : h`<option value="">no active setups</option>`); if (a.some(x => x.id === was)) el.value = was; }
+      const run = d.running ? h`<div class="note">A study is running. It usually takes under a minute.</div>` : '';
+      if (d.error) return h`<div class="note">The study failed: ${d.error}</div>`;
+      if (!d.result) return h`${run}${d.running ? '' : none('No study has been run yet.')}`;
+      const r = d.result, m = r.replay.metrics, w = r.walk_forward, k = r.monte_carlo, km = k.metrics;
+      return h`${run}<h3>${r.symbol} ${r.interval}, ${source(r.source)}, ${m.candles || 0} candles, run ${ago(r.ts)}</h3>
+      ${m.start ? h`<div class="meta">${at(m.start)} to ${at(m.end)}</div>` : ''}
+      ${m.trades ? h`<div class="tiles">${tile('trades', m.trades)}${tile('won', pct(m.win_rate))}
+        ${tile('average result', signed(m.expectancy_r, 2, 'R'))}${tile('95% range of the average', range(m.expectancy_ci95))}
+        ${tile('profit factor', num(m.profit_factor))}${tile('deepest drop', num(m.max_drawdown_r, 1) + 'R')}
+        ${tile('losses in a row', m.max_consecutive_losses)}</div>` : ''}
+      ${r.replay.warnings.map(x => h`<div class="note">${x}</div>`)}
+      ${m.curve ? h`<h3>Running total after costs, in R, by trade</h3>${line(m.curve, { unit: 'R', label: 'Running total of replayed trades in R', x: i => 'trade ' + (i + 1) })}
+        <h3>By strategy</h3>${groups(m.by_strategy, 'Strategy')}<h3>By market condition</h3>${groups(m.by_regime, 'Condition')}` : ''}
+      <h3>Walk-forward: strategies picked on the past, judged on what came next</h3>
+      ${w.warnings.map(x => h`<div class="note">${x}</div>`)}
+      ${table(w.metrics.folds || [], [['Test period', f => `${at(f.test_from)} to ${at(f.test_to)}`],
+        ['Chosen', f => f.chosen.map(words).join(', ') || 'none was positive'], ['Before', f => sign(f.train_expectancy_r, 2, 'R'), 1],
+        ['After', f => sign(f.test_expectancy_r, 2, 'R'), 1], ['Trades', f => f.test_trades, 1]], 'Not run.')}
+      <h3>Same trades in ${num(k.runs, 0)} random orders</h3>
+      ${k.warnings.map(x => h`<div class="note">${x}</div>`)}
+      ${k.status === 'ok' ? h`${line(km.bands.map(b => b.p50), { band: km.bands.map(b => [b.p5, b.p95]), unit: '%',
+        label: 'Middle result and 90% band of the simulated account', x: i => 'trade ' + Math.round(1 + i * (km.trades_per_run - 1) / (km.bands.length - 1)) })}
+        <div class="meta">Line: middle run. Shaded: 90% of runs. Seed ${k.seed}, ${km.risk_pct}% risked per trade.</div>
+        ${table(['return_pct', 'max_drawdown_pct', 'max_consecutive_losses'], [['Result', x => ({ return_pct: 'Return %',
+          max_drawdown_pct: 'Deepest drop %', max_consecutive_losses: 'Losses in a row' })[x]],
+          ...[5, 25, 50, 75, 95].map(q => [q + '%', x => num(km[x]['p' + q], x.startsWith('max_c') ? 0 : 1), 1])], '')}
+        <p>${pct(km.share_of_runs_ending_down, 1)} of runs ended lower than they started.
+        ${pct(km.share_of_runs_drawdown_over_20pct, 1)} fell more than 20% at some point.</p>` : ''}
+      <details><summary>Assumptions</summary>${list([...r.replay.assumptions, ...k.assumptions])}</details>`; } },
+
+  risk: { name: 'Risk Dashboard', every: 5000,
+    top: () => h`<h2>Risk Dashboard</h2><p>These limits are checked by code before every order, and again when it is
+      sent. No AI opinion can override a block. Change them in .env.</p>`,
+    load: () => api('risk'),
+    view: d => h`${d.killed ? h`<div class="note">Trading is halted: ${d.killed}</div>` : ''}
+      <div class="tiles">${tile('capital used for sizing', '$' + num(d.capital))}${tile('equity', '$' + num(d.equity))}
+        ${tile('risk per trade', num(d.risk_per_trade_pct, 1) + '%')}</div>
+      ${table(d.usage, [['Limit', u => u.name], ['Used', u => `${num(u.used, u.unit ? 2 : 0)}${u.unit} of ${u.limit}${u.unit}`, 1],
+        ['', u => { const p = Math.min(100, 100 * u.used / u.limit); return h`<div class="meter"><i
+          class="${p >= 100 ? 'bad' : p >= 70 ? 'amber' : ''}" style="width:${p}%"></i></div>`; }],
+        ['', u => u.used >= u.limit ? tag('reached', 'bad') : u.used >= 0.7 * u.limit ? tag('close', 'amber') : tag('ok', 'good')]], '')}
+      <div class="row">${btn('Reset losing streak', 'streak')}</div>
+      <h3>Currency lean of open positions</h3>${Object.keys(d.currency_lean).length
+        ? list(Object.entries(d.currency_lean).map(([k, v]) => `${k}: ${v > 0 ? 'net bought' : 'net sold'} (${Math.abs(v)})`)) : none('None.')}
+      <h3>Waiting after a loss</h3>${Object.keys(d.cooldowns).length
+        ? list(Object.entries(d.cooldowns).map(([k, v]) => `${k} until ${at(v)}`)) : none('None.')}
+      <h3>Recently blocked</h3>${table(d.blocked, [['When', b => ago(b.ts)], ['Market', b => b.symbol], ['Why', b => b.reason]], 'Nothing blocked.')}` },
+
+  size: { name: 'Position Sizing', every: 0,
+    top: () => h`<h2>Position Sizing</h2><p>A calculator. It shows the size the engine would use and what the risk
+      check would say. It places nothing.</p><div class="row"><label>Market<select id="z-s">${symbols()}</select></label>
+      <label>Side<select id="z-d"><option>BUY</option><option>SELL</option></select></label>
+      <label>Entry<input id="z-e" type="number" step="any" min="0"></label>
+      <label>Stop<input id="z-l" type="number" step="any" min="0"></label>
+      <label>Target (optional)<input id="z-t" type="number" step="any" min="0"></label>
+      <label>Risk % (optional)<input id="z-r" type="number" step="0.1" min="0" max="5"></label>
+      ${btn('Calculate', 'size', '', 'primary')}</div>`,
+    load: async () => null, view: () => sizeOut || none('Enter an entry and a stop.') },
+
+  approval: { name: 'Order Approval', every: 1000,
+    top: () => h`<h2>Order Approval</h2><p>Nothing here is placed until you approve it. The price, data and every risk
+      rule are checked again when you do.</p>`,
+    load: () => api('orders'),
+    view: d => { d.orders.forEach(o => { cache[o.id] = o; });
+      const w = d.orders.filter(o => o.state === 'awaiting_approval');
+      const p = picked && !w.some(o => o.id === picked) && d.orders.find(o => o.id === picked);
+      return h`${w.map(ticket)}${p ? ticket(p) : ''}${w.length || p ? '' : none('No orders are waiting. Prepare one from a confirmed setup.')}`; } },
+
+  execution: { name: 'Execution Monitor', every: 5000,
+    top: () => h`<h2>Execution Monitor</h2><p>Every order, where it went and what came back.</p>
+      <div class="row">${btn('Compare with positions', 'reconcile')}</div>`,
+    load: async () => [await api('orders'), await api('overview')],
+    view: ([d, o]) => h`${issues ? issues.length ? h`<div class="note">${list(issues.map(x => typeof x === 'string' ? x : x.issue || x.message || JSON.stringify(x)))}</div>`
+        : h`<p>Orders and positions agree.</p>` : ''}
+      ${table(d.orders, [['Updated', x => ago(x.updated)], ['Order', x => h`${side(x.plan.side)} <b>${x.symbol}</b>`],
+        ['Where', x => x.adapter], ['State', x => state(x.state)], ['Quantity', x => fmt((x.result || {}).fill_qty ?? x.size.qty), 1],
+        ['Asked', x => fmt(x.plan.entry), 1], ['Filled', x => fmt((x.result || {}).fill_price), 1], ['Note', x => (x.result || {}).error || x.reason],
+        ['', x => h`${btn('History', 'trace', x.trace_id)} ${x.adapter === 'mt5' && x.state === 'filled' ? btn('Close', 'closemt5', x.id, 'danger') : ''}`]],
+        'No orders yet.')}
+      <h3>MT5 bridge</h3><p>${!o.safety.mt5_enabled ? 'Off. Set MT5_ENABLED=true in .env to use it.'
+        : o.mt5.ready ? `Ready, ${o.mt5.demo ? 'demo' : 'REAL'} account, last report ${ago(o.mt5.last_report)}.` : o.mt5.why}</p>
+      ${o.mt5.positions.length ? table(o.mt5.positions, [['Position', p => h`${side(p.side)} ${p.symbol}`], ['Quantity', p => fmt(p.qty), 1],
+        ['Entry', p => fmt(p.entry), 1], ['Stop', p => fmt(p.sl), 1], ['Target', p => fmt(p.tp), 1], ['Profit', p => sign(p.pnl), 1]], '') : ''}` },
+
+  alerts: { name: 'Intelligent Alerts', every: 5000,
+    top: () => h`<h2>Intelligent Alerts</h2><p>Each event rings once. A price alert is removed after it rings.</p>
+      <div class="row"><label>Market<select id="a-s">${symbols()}</select></label>
+      <label>When price is<select id="a-k"><option>above</option><option>below</option></select></label>
+      <label>Level<input id="a-l" type="number" step="any" min="0"></label>${btn('Add price alert', 'rule', '', 'primary')}
+      ${btn('Mark all read', 'ack')}</div>`,
+    load: () => api('alerts'),
+    view: d => h`${d.rules.length ? h`<h3>Price alerts waiting</h3>${table(d.rules, [['Market', r => r.symbol], ['When', r => r.kind],
+        ['Level', r => fmt(r.level), 1], ['', r => btn('Remove', 'unrule', r.id)]], '')}` : ''}
+      ${table(d.alerts, [['When', a => ago(a.ts)], ['Kind', a => tag(words(a.kind), a.severity === 'warn' ? 'amber' : a.severity === 'info' ? 'info' : 'bad')],
+        ['Market', a => a.symbol], ['Message', a => a.message], ['', a => a.acked ? '' : tag('new', 'amber')]], 'No alerts yet.')}` },
+
+  strategies: { name: 'Strategy Analytics', every: 10000,
+    top: () => h`<h2>Strategy Analytics</h2><p>Closed trades taken by the new pipeline, after costs. R is the result
+      divided by the amount first risked.</p>`,
+    load: () => api('analytics'),
+    view: d => h`${d.overall.trades ? h`${d.overall.trades < d.min_trades ? h`<div class="note">Only ${d.overall.trades}
+        trades. With fewer than ${d.min_trades}, these averages are mostly chance.</div>` : ''}
+      <div class="tiles">${tile('trades', d.overall.trades)}${tile('won', pct(d.overall.win_rate))}
+        ${tile('average result', signed(d.overall.expectancy_r, 2, 'R'))}${tile('95% range of the average', range(d.overall.expectancy_ci95))}
+        ${tile('profit factor', num(d.overall.profit_factor))}</div>` : ''}
+      <h3>By strategy</h3>${groups(d.by_strategy, 'Strategy')}<h3>By market condition</h3>${groups(d.by_regime, 'Condition')}
+      <h3>By where the idea came from</h3>${groups(d.by_source, 'Source')}` },
+
+  council: { name: 'AI Council Intelligence', every: 15000,
+    top: () => h`<h2>AI Council Intelligence</h2><p>Every member's forecast is written down first and marked right or
+      wrong six candles later. A lower Brier score is better; 0.25 is a coin flip.</p>`,
+    load: () => api('intelligence'),
+    view: d => { const c = d.champion; return h`<div class="tiles">${tile('forecasts marked', d.resolved)}${tile('waiting', d.waiting)}</div>
+      ${table(Object.entries(d.models), [['Member', r => words(r[0])], ['Forecasts', r => r[1].n, 1],
+        ['Right', r => pct(r[1].accuracy, 1), 1], ['95% range', r => r[1].accuracy_ci95.map(x => pct(x)).join(' to '), 1],
+        ['Brier', r => num(r[1].brier, 3), 1], ['Better than base rate', r => r[1].skill == null ? '--' : signed(100 * r[1].skill, 1, '%'), 1],
+        ['Calibration error', r => pct(r[1].calibration_error, 1), 1],
+        ['', r => !r[1].enough_data ? tag('too few', 'amber') : r[1].drift && r[1].drift.worse ? tag('getting worse', 'bad') : tag('ok', 'good')]],
+        'No forecasts have been marked yet.')}
+      ${Object.entries(d.models).filter(r => r[1].enough_data).map(r => h`<details><summary>Calibration of ${words(r[0])}</summary>
+        ${table(r[1].calibration, [['Said "up"', b => pct(b.said), 1], ['Went up', b => pct(b.happened), 1], ['Times', b => b.n, 1]], '')}</details>`)}
+      <h3>When members agree</h3>${table(Object.entries(d.agreement), [['Votes', r => r[0] === 'strong' ? '80% or more agree' : 'split'],
+        ['Forecasts', r => r[1].n, 1], ['Council right', r => pct(r[1].accuracy, 1), 1]], '')}
+      <h3>Champion and challenger</h3><p>The challenger learns from new candles. The champion votes and only changes if you
+        promote the challenger, which needs ${c.needed} shared forecasts and a clear gain.</p>
+      <p>${c.why}${c.ci95 ? `. Brier gain ${c.improvement} (95% range ${c.ci95[0]} to ${c.ci95[1]})` : ''}</p>
+      ${c.can_promote ? btn('Promote challenger', 'promote', '', 'primary') : ''}`; } },
+
+  portfolio: { name: 'Portfolio Performance', every: 10000,
+    top: () => h`<h2>Portfolio Performance</h2><p>The paper account.</p>`,
+    load: async () => [await api('analytics'), await (await fetch('/api/status')).json()],
+    view: ([d, s]) => h`<div class="tiles">${tile('balance', '$' + num(d.balance))}${tile('equity', '$' + num(d.equity))}
+        ${tile('started with', '$' + num(d.start_balance))}${tile('closed profit', usd(d.total_pnl))}
+        ${tile('costs paid', '$' + num(d.costs))}${tile('deepest drop', d.overall.trades ? num(d.overall.max_drawdown_r, 1) + 'R' : '--')}</div>
+      <h3>Closed profit over time, in dollars</h3>
+      ${d.curve.length > 1 ? line(d.curve.map(p => p.pnl), { label: 'Closed profit over time in dollars', x: i => at(d.curve[i].t) })
+        : none('The chart appears after two closed trades.')}
+      <h3>Open positions</h3>${table(s.open_positions, [['Position', p => h`${side(p.side)} <b>${p.symbol}</b>`], ['Quantity', p => fmt(p.qty), 1],
+        ['Entry', p => fmt(p.entry), 1], ['Profit', p => sign(p.pnl), 1], ['Opened', p => ago(p.opened)], ['', p => btn('Close', 'close', p.id, 'danger')]], 'No open positions.')}` },
+
+  journal: { name: 'Trade Journal', every: 10000,
+    top: () => h`<h2>Trade Journal</h2>`,
+    load: async () => (await fetch('/api/journal')).json(),
+    view: d => h`<div class="tiles">${tile('trades', d.stats.total)}${tile('won', d.stats.wins)}${tile('lost', d.stats.losses)}
+        ${tile('total', usd(d.stats.total_pnl))}</div>
+      ${table(d.journal, [['Closed', t => at(t.closed_at)], ['Trade', t => h`${side(t.side)} <b>${t.symbol}</b>`],
+        ['Entry', t => fmt(t.entry_price), 1], ['Exit', t => fmt(t.exit_price), 1], ['Result', t => sign(t.pnl), 1],
+        ['R', t => t.r_multiple == null ? '--' : signed(t.r_multiple), 1], ['Costs', t => t.costs == null ? '--' : num(t.costs), 1],
+        ['Why it closed', t => h`${t.close_reason}<div class="meta">${t.close_explanation}</div>`], ['By', t => t.placed_by]], 'No closed trades yet.')}` },
+};
+
+/* ---------------- actions ---------------- */
+const val = id => $(id).value, opt = id => val(id) === '' ? undefined : +val(id);
+async function makeTicket(cid, body = {}) {
+  const t = await api(`candidates/${cid}/ticket`, body);
+  picked = t.id; show('approval');
+}
+const A = {
+  scan: async () => { await api('scan', {}); toast('Scan started'); },
+  chart: s => openViewer(s),
+  ticket: id => makeTicket(id),
+  exitplan: () => { if (!val('x-c')) throw new Error('no confirmed setup to plan for');
+    return makeTicket(val('x-c'), { stop_rule: val('x-r') || undefined, stop_value: opt('x-v'),
+      target_r: opt('x-t'), max_hold_min: opt('x-m') }); },
+  approve: async id => { const o = cache[id];
+    const r = await api(`orders/${id}/approve`, { fingerprint: o.fingerprint }); picked = id;
+    toast(r.ok ? (o.adapter === 'mt5' ? 'Order approved and queued for MT5' : `Paper order filled: ${o.symbol}`) : 'Order failed: ' + ((r.result || r).error || r.state));
+    refreshStatus(); },
+  decline: async id => { await api(`orders/${id}/decline`, {}); toast('Order declined'); },
+  close: async id => { const r = await (await fetch('/api/close/' + encodeURIComponent(id), { method: 'POST' })).json();
+    toast(r.closed ? 'Position closed' : 'Could not close: it may already be closed'); refreshStatus(); },
+  closemt5: async id => { if (confirm('Close this MT5 position at the market price?')) {
+    await api(`orders/${id}/close`, {}); toast('Close sent to MT5'); } },
+  trace: async id => { const t = await api('trace/' + id);
+    traceOut = h`<div class="dk"><h2>History of ${id}</h2>${table(t.events, [['When', e => at(e.ts)], ['Stage', e => words(e.stage)],
+      ['What happened', e => e.message]], 'No events.')}${btn('Hide', 'untrace')}</div>`; draw();
+    $('d-trace').scrollIntoView({ block: 'nearest' }); },
+  untrace: () => { traceOut = ''; },
+  study: async () => { await api('study', { symbol: val('t-s'), interval: val('t-i'), bars: opt('t-b'), runs: opt('t-n'), seed: opt('t-seed'),
+    risk_pct: opt('t-r'), miss_rate: (opt('t-miss') || 0) / 100, extra_cost_r: opt('t-x') || 0 }); toast('Study started'); },
+  simulate: async () => { if (!val('t-c')) throw new Error('there is no active setup to simulate');
+    const id = val('t-c'); $('t-sim').innerHTML = put(none('Simulating…'));
+    try { const r = await api(`candidates/${id}/simulate`, { runs: opt('t-n'), seed: opt('t-seed') });
+      if ($('t-sim')) $('t-sim').innerHTML = put(simResult(r)); }
+    catch (e) { if ($('t-sim')) $('t-sim').innerHTML = ''; throw e; } },
+  size: async () => { const r = await api('size', { symbol: val('z-s'), side: val('z-d'), entry: opt('z-e'), stop: opt('z-l'),
+      target: opt('z-t'), risk_pct: opt('z-r') }), z = r.size;
+    sizeOut = h`<div class="tiles">${tile(z.unit, fmt(z.qty))}${tile('loss at the stop, costs in', '$' + num(z.risk_amount))}
+      ${tile('position value', '$' + num(z.notional))}${tile('margin', '$' + num(z.margin))}${tile('estimated costs', '$' + num(z.est_costs))}</div>
+      <p>Limited by ${z.limited_by}. Target used: ${fmt(r.target)}. Price now: ${fmt(r.price_now)} (${source(r.data_source)}).</p>
+      ${z.problems.length ? h`<div class="note">${z.problems.join('; ')}</div>` : ''}
+      <p>Risk check: ${tag(r.risk.verdict, r.risk.verdict === 'PASS' ? 'good' : 'bad')} ${r.risk.reasons.join('; ')}</p>`; },
+  reconcile: async () => { issues = (await api('reconcile')).issues; },
+  rule: async () => { await api('alerts/rules', { symbol: val('a-s'), kind: val('a-k'), level: opt('a-l') }); toast('Price alert added'); },
+  unrule: id => api('alerts/rules/' + encodeURIComponent(id), null, 'DELETE'),
+  ack: () => api('alerts/ack', {}),
+  promote: async () => { if (confirm('Let the challenger replace the champion? The old model is kept as a backup.'))
+    toast((await api('intelligence/promote', { confirm: true })).message); },
+  streak: async () => { if (confirm('Reset the count of losses in a row? New trades will be allowed again.'))
+    await api('reset_streak', { confirm: true }); },
+  halt: async () => { const r = await api('kill', {}); toast(`Trading halted. Orders cancelled: ${r.cancelled}. Open positions are still managed.`); await overview(); },
+  resume: async () => { if (confirm('Allow new orders again? Auto-trade stays off.')) { await api('resume', { confirm: true }); await overview(); } },
+};
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  b.disabled = true;
+  try { await A[b.dataset.act](b.dataset.arg); } catch (err) { toast('❌ ' + err.message); }
+  b.disabled = false;
+  if (cur) draw();
+});
+
+/* ---------------- tabs ---------------- */
+let cur = '', timer = null, turn = 0;
+function show(id) {
+  cur = S[id] ? id : '';
+  document.body.classList.toggle('desk', !!cur);
+  $('desk').classList.toggle('on', !!cur);
+  document.querySelectorAll('#desknav [data-tab]').forEach(b => {
+    b.classList.toggle('on', b.dataset.tab === cur);
+    b.setAttribute('aria-pressed', b.dataset.tab === cur); });
+  clearInterval(timer);
+  traceOut = ''; issues = null;
+  if (location.hash.slice(1) !== cur) history.replaceState(null, '', '#' + cur);
+  if (!cur) { window.dispatchEvent(new Event('resize')); return; }
+  $('d-top').innerHTML = put(S[cur].top());
+  $('d-main').innerHTML = put(none('Loading…'));
+  draw();
+  if (S[cur].every) timer = setInterval(() => { if (!document.hidden) draw(); }, S[cur].every);
+}
+async function draw() {
+  const id = cur, me = ++turn;
+  let out;
+  try { const d = await S[id].load(); if (me !== turn || id !== cur) return;
+    Object.keys(charts).forEach(k => delete charts[k]); out = S[id].view(d); }
+  catch (e) { if (me !== turn || id !== cur) return; out = h`<div class="note">Could not load this section: ${e.message}</div>`; }
+  const box = $('d-main'), html = put(out);
+  if (box._html !== html || !box.childElementCount) {      /* keep opened details and hover alive */
+    const open = [...box.querySelectorAll('details')].map(x => x.open);
+    box.innerHTML = html; box._html = html;
+    [...box.querySelectorAll('details')].forEach((x, i) => { if (open[i]) x.open = true; });
+  }
+  if ($('d-trace')._html !== put(traceOut)) $('d-trace').innerHTML = $('d-trace')._html = put(traceOut);
+}
+async function overview() {
+  try {
+    const o = await api('overview'), s = o.safety, set = (k, n) => {
+      const b = document.querySelector(`[data-tab="${k}"] .n`); if (b) b.textContent = n || ''; };
+    set('candidates', o.candidates.confirmed); set('approval', o.waiting_orders); set('alerts', o.alerts_unread);
+    const m = $('mode');
+    m.className = s.killed ? 'halt' : '';
+    m.textContent = s.killed ? `HALTED: ${s.killed}` : s.live_allowed ? 'REAL MONEY ALLOWED'
+      : `PAPER TRADING${s.auto_trade ? ', auto on' : ''}${s.mt5_enabled ? ', MT5 demo on' : ''}`;
+    if (!o.audit.intact) m.textContent += ', history was altered';
+    if (o.save_error) m.textContent += ', saving failed';
+    $('halt').innerHTML = put(s.killed ? btn('Resume trading', 'resume') : btn('■ Halt trading', 'halt', '', 'danger'));
+  } catch (e) { $('mode').textContent = 'server not reachable'; }
+}
+window.desk = { show, ticket: id => { picked = id; show('approval'); } };
+
+$('desknav').innerHTML = put(h`<button data-tab="">Terminal</button>${Object.entries(S).map(([k, s]) =>
+  h`<button data-tab="${k}">${s.name}<span class="n"></span></button>`)}
+  <span class="right"><span id="mode">…</span><span id="halt"></span></span>`);
+$('desknav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
+overview();
+setInterval(() => { if (!document.hidden) overview(); }, 5000);
+window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+/* the terminal fills in the list of markets first */
+const wait = setInterval(() => { if (WATCH.length) { clearInterval(wait); show(location.hash.slice(1)); } }, 100);
+})();

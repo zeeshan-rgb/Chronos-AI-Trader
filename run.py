@@ -15,10 +15,10 @@ import time
 import webbrowser
 
 
-def open_browser():
+def open_browser(port):
     time.sleep(2.5)
     try:
-        webbrowser.open("http://localhost:8000")
+        webbrowser.open(f"http://127.0.0.1:{port}")
     except Exception:
         pass
 
@@ -27,15 +27,22 @@ if __name__ == "__main__":
     if "--streamlit" in sys.argv:
         import subprocess
         subprocess.run([sys.executable, "-m", "streamlit", "run", "chronos_app.py",
-                        "--server.port", "8501", "--server.address", "0.0.0.0",
+                        "--server.port", "8501", "--server.address", "127.0.0.1",
                         "--browser.gatherUsageStats", "false"])
         raise SystemExit
 
+    from chronos_trader import config
+    if config.HOST not in ("127.0.0.1", "localhost", "::1") and not config.ALLOWED_HOSTS:
+        raise SystemExit("CHRONOS_HOST opens Chronos to the network. Also set "
+                         "CHRONOS_ALLOWED_HOSTS to the exact host names you will use, "
+                         "and put it behind HTTPS. See docs/CHRONOS_RISK_AND_EXECUTION.md.")
     print("=" * 60)
-    print("  CHRONOS TERMINAL  ->  http://localhost:8000")
-    print("  multi-chart grid | one-click trading | live everything")
+    print(f"  CHRONOS TERMINAL  ->  http://127.0.0.1:{config.PORT}")
+    print(f"  mode: {'LIVE' if config.live_allowed() else 'PAPER'}"
+          f"   auto-trade: {'on (paper)' if config.AUTO_TRADE else 'off'}")
     print("=" * 60)
-    threading.Thread(target=open_browser, daemon=True).start()
+    if "--no-browser" not in sys.argv:
+        threading.Thread(target=open_browser, args=(config.PORT,), daemon=True).start()
     import uvicorn
-    uvicorn.run("chronos_trader.server:app", host="0.0.0.0", port=8000,
-                log_level="warning")
+    uvicorn.run("chronos_trader.server:app", host=config.HOST, port=config.PORT,
+                log_level="warning", proxy_headers=False)

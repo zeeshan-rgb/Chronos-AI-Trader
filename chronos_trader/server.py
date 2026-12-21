@@ -1,36 +1,133 @@
 """
-FastAPI server: dashboard UI + REST API + MT5/TradingView bridge.
+FastAPI server: dashboard, REST API, MT5 bridge and TradingView webhook.
 
-Endpoints:
-  GET  /                     dashboard UI
-  GET  /api/market           live quotes for the whole watchlist
-  GET  /api/status           engine + broker + chronos status
-  GET  /api/analysis         latest council verdicts for all assets
-  POST /api/analyze/{symbol} force a full AI-council analysis (asks Gemini+Groq+Chronos)
-  GET  /api/news             latest scraped headlines + economic calendar
-  GET  /api/logs             engine logs
-  POST /api/close/{pid}      manually close a paper position
-  POST /api/settings         update auto_trade / min_confidence / risk
-  GET  /mt5/commands         MT5 EA polls this to receive live orders
-  POST /webhook/tradingview  TradingView alerts can push signals here
+Every request passes `core.security.check` first (Host, Origin, session or
+token). The trading pipeline's endpoints are in api_v2.py.
+
+  /mt5/*                MT5 bridge, with its own token
+  /webhook/tradingview  TradingView alerts, with the shared secret; an alert
+                        creates a candidate and can never place an order
 """
-import json
+import os
+import re
 import time
+from collections import deque
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal, Optional
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import config, council, news, trader, feeds, vault
+from . import api_v2, config, council, news, trader, feeds, vault
+from .core import security
+from .core.gateway import Refused
+from .core.instruments import asset_of
 
-app = FastAPI(title="Chronos Trader")
+
+@asynccontextmanager
+async def _life(_app):
+    if os.getenv("CHRONOS_NO_ENGINE") != "1":      # the tests start no loops
+        ENGINE.start()
+    yield
+
+
+app = FastAPI(title="Chronos Trader", lifespan=_life)
+app.include_router(api_v2.router)
 ENGINE = trader.ENGINE
-WEBUI = Path(__file__).parent / "webui" / "index.html"
+UI_DIR = Path(__file__).parent / "webui"
+WEBUI = UI_DIR / "index.html"
+_failures = deque(maxlen=50)            # times of wrong tokens and secrets
+
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; "
+       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+       "font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; "
+       "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 
 
-@app.on_event("startup")
-def _startup():
-    ENGINE.start()
+def _too_many_failures():
+    return sum(time.time() - t < 300 for t in _failures) >= 20
+
+
+@app.middleware("http")
+async def _guard(request: Request, call_next):
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") \
+            and "transfer-encoding" in request.headers:
+        bad = (411, "send a Content-Length")
+    else:
+        bad = security.check(request)
+    if bad:
+        if bad[0] == 401:
+            if request.url.path.startswith("/mt5"):
+                _failures.append(time.time())
+        res = JSONResponse({"error": bad[1]}, status_code=bad[0])
+    else:
+        res = await call_next(request)
+    res.headers["X-Content-Type-Options"] = "nosniff"
+    res.headers["X-Frame-Options"] = "DENY"
+    res.headers["Referrer-Policy"] = "no-referrer"
+    res.headers["Content-Security-Policy"] = CSP
+    if not request.url.path.startswith("/static/"):
+        res.headers["Cache-Control"] = "no-store"
+    return res
+
+
+@app.exception_handler(StarletteHTTPException)
+async def _http_error(_req, exc):
+    return JSONResponse({"error": str(exc.detail)}, status_code=exc.status_code)
+
+
+@app.exception_handler(RequestValidationError)
+async def _bad_input(_req, exc):
+    # field names and reasons only: never echo what was sent
+    return JSONResponse({"error": "; ".join(
+        f"{'.'.join(str(x) for x in e['loc'][1:]) or 'body'}: {e['msg']}"
+        for e in exc.errors()[:5])}, status_code=422)
+
+
+@app.exception_handler(Exception)
+async def _crash(req, exc):
+    ENGINE.log(security.redact(f"{req.url.path} failed: {type(exc).__name__}: {exc}")[:300])
+    return JSONResponse({"error": "something went wrong; see the log"}, status_code=500)
+
+
+class Body(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class SettingsIn(Body):
+    auto_trade: Optional[bool] = None
+    min_confidence: Optional[float] = Field(None, ge=0, le=96)
+    risk_pct: Optional[float] = Field(None, gt=0, le=5)
+    auto_min_conf: Optional[float] = Field(None, ge=0, le=96)
+    trade_capital: Optional[float] = Field(None, ge=0, le=1e9)
+
+
+class SelectionIn(Body):
+    selected: list[str] = Field(default=[], max_length=500)
+
+
+class BacktestIn(Body):
+    symbols: Optional[list[str]] = Field(None, max_length=100)
+    interval: Optional[Literal["1m", "2m", "5m", "10m", "15m", "30m", "1h"]] = None
+    apply_weights: bool = False
+
+
+class WebhookIn(BaseModel):
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
+    secret: str
+    symbol: str = Field(max_length=20)
+    side: Literal["BUY", "SELL"]
+    id: Optional[str] = Field(None, max_length=80)
+    time: Optional[float | str] = None
+    interval: Optional[Literal["1m", "2m", "5m", "10m", "15m", "30m", "1h"]] = None
+    price: Optional[float] = Field(None, gt=0)
+    stop: Optional[float] = Field(None, gt=0)
+    target: Optional[float] = Field(None, gt=0)
+    note: str = Field("", max_length=200)
 
 
 @app.get("/api/market")
@@ -59,6 +156,7 @@ def api_analyze(symbol: str):
     if not asset:
         return JSONResponse({"error": "unknown symbol"}, status_code=404)
     verdict = council.analyze(asset, use_llms=True, interval=ENGINE.interval)
+    ENGINE.pipeline.intelligence.record(verdict)
     with ENGINE.lock:
         ENGINE.last_analysis[symbol] = verdict
     return verdict
@@ -70,8 +168,11 @@ def api_candles(symbol: str, interval: str = "5m", limit: int = 300):
     asset = next((a for a in config.WATCHLIST if a["symbol"] == symbol), None)
     if not asset:
         return JSONResponse({"error": "unknown symbol"}, status_code=404)
-    candles, src = feeds.get_candles(asset, interval, min(int(limit), 500))
+    if interval not in feeds.VALID_INTERVALS:
+        return JSONResponse({"error": "unknown interval"}, status_code=422)
+    candles, src = feeds.get_candles(asset, interval, max(30, min(limit, 500)))
     return {"symbol": symbol, "interval": interval, "source": src,
+            "simulated": src == "SIMULATED",
             "candles": candles}
 
 
@@ -96,13 +197,18 @@ def api_vault():
 
 
 @app.post("/api/vault")
-async def api_vault_save(req: Request):
-    body = await req.json()
-    updates = {k: v for k, v in body.items()
-               if k in vault.FIELDS and "•" not in str(v)}
+def api_vault_save(body: dict[str, str]):
+    updates = {k: v.strip() for k, v in body.items()
+               if k in vault.FIELDS and vault.MASK not in v}
+    try:
+        if updates:
+            vault.write_env(updates)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=422)
     if updates:
-        vault.write_env(updates)
-        ENGINE.log(f"Vault: updated {len(updates)} credential(s)")
+        ENGINE.log(f"Vault: updated {', '.join(sorted(updates))}")
+        ENGINE.pipeline.store.event("system", "vault", "changed by user",
+                                    {"fields": sorted(updates)})
     return {"ok": True, "saved": len(updates)}
 
 
@@ -134,8 +240,9 @@ def api_signals():
 
 @app.post("/api/place/{symbol}")
 def api_place(symbol: str):
-    """YOU clicked a signal -> place the trade with its TP/SL."""
-    res = ENGINE.place_trade(symbol, source="manual click")
+    """Prepare the signal as an order ticket. It trades only after you approve
+    that ticket (POST /api/v2/orders/{id}/approve)."""
+    res = ENGINE.place_trade(symbol, source="manual")
     code = 200 if res.get("ok") else 400
     return JSONResponse(res, status_code=code)
 
@@ -170,6 +277,8 @@ def api_micro():
 @app.post("/api/micro/train/{symbol}")
 def api_micro_train(symbol: str):
     """Build features -> label -> train the micro model for a symbol."""
+    if not asset_of(symbol):               # also keeps odd paths out of the file system
+        return JSONResponse({"error": "unknown symbol"}, status_code=404)
     from .micro import microfeatures, labeler, train_micro
 
     def _run():
@@ -200,11 +309,9 @@ def api_selection_get():
 
 
 @app.post("/api/selection")
-async def api_selection_set(req: Request):
-    """Set which assets to analyze. Body: {"selected": ["USDINR","XAUUSD",...]}
-    Empty list = track ALL assets."""
-    body = await req.json()
-    sel = ENGINE.set_selection(body.get("selected") or [])
+def api_selection_set(body: SelectionIn):
+    """Set which assets to analyze. Empty list = track ALL assets."""
+    sel = ENGINE.set_selection(body.selected)
     return {"ok": True, "selected": sel, "tracking_all": not sel}
 
 
@@ -272,36 +379,29 @@ def api_activity():
 import threading as _threading
 
 _backtest_state = {"running": False, "last": None}
+_backtest_lock = _threading.Lock()
 
 
 @app.post("/api/backtest")
-async def api_backtest(req: Request):
-    """Run the self-healing backtest. Body: {symbols?, interval?, apply_weights?}"""
+def api_backtest(body: BacktestIn):
+    """Backtest on real history. New council weights are used only when asked
+    for AND when they did better on candles they had not seen."""
     from . import backtest
-    try:
-        body = await req.json()
-    except Exception:
-        body = {}
-    if _backtest_state["running"]:
-        return JSONResponse({"error": "backtest already running"}, status_code=409)
-
-    symbols = body.get("symbols") or None
-    interval = body.get("interval") or ENGINE.interval
-    apply_w = bool(body.get("apply_weights", False))
+    with _backtest_lock:
+        if _backtest_state["running"]:
+            return JSONResponse({"error": "backtest already running"}, status_code=409)
+        _backtest_state["running"] = True
+    symbols, interval = body.symbols or None, body.interval or ENGINE.interval
 
     def _run():
-        _backtest_state["running"] = True
         try:
-            ENGINE.act("analyze", f"BACKTEST started: {symbols or 'open-market assets'} "
+            ENGINE.act("analyze", f"BACKTEST started: {symbols or 'all assets'} "
                        f"on {interval} - replaying history through all engines")
-            summary = backtest.run(symbols=symbols, interval=interval,
-                                   log=lambda m: ENGINE.log(m))
-            if apply_w and summary.get("tuned_weights"):
-                backtest.apply_tuned_weights(summary["tuned_weights"])
-                ENGINE.log(f"SELF-HEAL: council weights tuned from backtest "
-                           f"{summary['run_id']}: {summary['tuned_weights']}")
-                ENGINE.act("chronos", "self-healing: council weights re-tuned "
-                           "from backtest evidence")
+            summary = backtest.run(symbols=symbols, interval=interval, log=ENGINE.log)
+            if body.apply_weights:
+                ok, why = backtest.apply_tuned_weights(summary)
+                summary["weights_applied"] = ok
+                ENGINE.log(f"Council weights {'updated' if ok else 'not changed'}: {why}")
             _backtest_state["last"] = summary
         except Exception as e:
             _backtest_state["last"] = {"error": str(e)[:200]}
@@ -310,7 +410,7 @@ async def api_backtest(req: Request):
 
     _threading.Thread(target=_run, daemon=True).start()
     return {"ok": True, "started": True, "interval": interval,
-            "symbols": symbols or "all open-market"}
+            "symbols": symbols or "all assets"}
 
 
 @app.get("/api/backtest")
@@ -328,13 +428,17 @@ def api_scoreboard(source: str = None):
 
 @app.post("/api/apply_tuned_weights")
 def api_apply_weights():
-    """Apply self-healed weights from ALL recorded trades (live+backtest)."""
-    from . import memory, backtest
-    tuned, notes = memory.tuned_weights(council.WEIGHTS)
-    backtest.apply_tuned_weights(tuned)
-    memory.save_tuning(tuned, reason="manual apply from scoreboard")
-    ENGINE.log(f"SELF-HEAL: weights applied {tuned}")
-    return {"ok": True, "weights": tuned, "notes": notes}
+    """Use the last backtest's weights, if they passed on unseen candles."""
+    from . import backtest
+    last = _backtest_state["last"]
+    if not last or "tuned_weights" not in last:
+        return JSONResponse({"error": "run a backtest first"}, status_code=409)
+    ok, res = backtest.apply_tuned_weights(last)
+    if not ok:
+        return JSONResponse({"error": f"weights not changed: {res}"}, status_code=409)
+    ENGINE.log("Council weights updated from the last backtest")
+    ENGINE.pipeline.store.event("system", "learning", "council weights updated", res)
+    return {"ok": True, "weights": res, "notes": last["tuning_notes"]}
 
 
 @app.get("/api/reference")
@@ -361,466 +465,163 @@ def api_close(pid: str):
 
 
 @app.post("/api/settings")
-async def api_settings(req: Request):
-    body = await req.json()
-    if "auto_trade" in body:
-        ENGINE.auto_trade = bool(body["auto_trade"])
-    if "min_confidence" in body:
-        ENGINE.min_conf = float(body["min_confidence"])
-    if "risk_pct" in body:
-        ENGINE.risk_pct = float(body["risk_pct"])
-    if "auto_min_conf" in body:
-        ENGINE.auto_min_conf = max(0.0, min(96.0, float(body["auto_min_conf"])))
-        ENGINE.log(f"AUTO accuracy gate set to {ENGINE.auto_min_conf}% - only "
-                   "full-council verdicts above this get auto-placed")
-    if "trade_capital" in body:
-        ENGINE.trade_capital = max(0.0, float(body["trade_capital"]))
-        cap = ENGINE.trade_capital
-        ENGINE.log(f"Trading capital set to {cap if cap > 0 else 'FULL BALANCE'}"
-                   + (f" - all position sizing now uses only {cap}" if cap > 0 else ""))
-    ENGINE.log(f"Settings updated: auto_trade={ENGINE.auto_trade} "
+def api_settings(body: SettingsIn):
+    """Checked settings. LIVE_TRADING_ENABLED and PAPER_TRADING are not here:
+    they can only be changed in .env, followed by a restart."""
+    cap = config.RISK_LIMITS["max_risk_per_trade_pct"]
+    if body.risk_pct is not None and body.risk_pct > cap:
+        return JSONResponse({"error": f"risk per trade is capped at {cap:g}% "
+                             "(MAX_RISK_PER_TRADE_PCT in .env)"}, status_code=422)
+    if body.auto_trade is not None:
+        if body.auto_trade and ENGINE.pipeline.gateway.killed():
+            return JSONResponse({"error": "trading is halted; resume it first"},
+                                status_code=409)
+        ENGINE.auto_trade = body.auto_trade
+        ENGINE.pipeline.store.event("system", "settings",
+                                    f"auto paper trading {'on' if body.auto_trade else 'off'}")
+    names = {"min_confidence": "min_conf", "risk_pct": "risk_pct",
+             "auto_min_conf": "auto_min_conf", "trade_capital": "trade_capital"}
+    new = {names[k]: v for k, v in body.model_dump(exclude_none=True).items() if k in names}
+    if new:
+        ENGINE.update_settings(**new)
+    ENGINE.log(f"Settings updated: auto_trade={ENGINE.auto_trade} (paper only) "
                f"min_conf={ENGINE.min_conf} risk={ENGINE.risk_pct}% "
                f"capital={ENGINE.trade_capital or 'full'}")
-    # persist so settings survive restarts
-    try:
-        vault.write_env({"AUTO_TRADE": "true" if ENGINE.auto_trade else "false",
-                         "TRADE_CAPITAL": str(ENGINE.trade_capital),
-                         "MIN_CONFIDENCE_TO_TRADE": str(ENGINE.min_conf),
-                         "RISK_PER_TRADE_PCT": str(ENGINE.risk_pct)})
-    except Exception:
-        pass
     return {"ok": True}
 
 
 # ------------------------------------------------------------------ #
-#  External executor bridges
+#  External bridges
 # ------------------------------------------------------------------ #
 
 @app.get("/mt5/commands")
 def mt5_commands():
-    """Your MT5 Expert Advisor polls this endpoint; each command is delivered once."""
+    """Orders you approved for MT5. Each one is handed out once."""
     return {"commands": ENGINE.pending_commands()}
+
+
+@app.post("/mt5/ack")
+def mt5_ack(body: dict):
+    try:
+        return {"ok": True, "state": ENGINE.pipeline.gateway.mt5_ack(body)}
+    except Refused as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+
+
+@app.post("/mt5/sync")
+def mt5_sync(body: dict):
+    """The bridge's report: account, demo or not, positions, finished orders."""
+    ENGINE.pipeline.gateway.mt5_sync(body)
+    return {"ok": True}
+
+
+def _alert_time(value):
+    """Unix seconds, milliseconds or ISO text -> unix seconds."""
+    if isinstance(value, str) and not re.fullmatch(r"\d+(\.\d+)?", value):
+        from datetime import datetime
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    v = float(value)
+    return v / 1000 if v > 1e11 else v
 
 
 @app.post("/webhook/tradingview")
 async def tradingview_webhook(req: Request):
-    """Point TradingView alerts here. Body example:
-    {"symbol":"BTCUSDT","side":"BUY","note":"strategy X fired"}"""
+    """Alert message to use in TradingView:
+    {"secret":"...","id":"{{timenow}}-{{ticker}}","time":"{{timenow}}",
+     "symbol":"BTCUSDT","side":"BUY","interval":"5m","price":{{close}}}"""
+    secret = api_v2.webhook_secret()
+    if not secret:
+        return JSONResponse({"error": "the webhook is off: set TV_WEBHOOK_SECRET "
+                             "(16 characters or more)"}, status_code=503)
+    if _too_many_failures():
+        return JSONResponse({"error": "too many wrong secrets; try later"}, status_code=429)
+    raw = await req.body()
+    if len(raw) > 4096:
+        return JSONResponse({"error": "message too large"}, status_code=413)
     try:
-        body = await req.json()
-    except Exception:
-        body = {"raw": (await req.body()).decode()[:400]}
-    ENGINE.log(f"TradingView webhook: {json.dumps(body)[:200]}")
-    return {"ok": True}
+        body = WebhookIn.model_validate_json(raw)
+    except ValidationError as e:
+        return JSONResponse({"error": "; ".join(
+            f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()[:5])
+            or "not valid JSON"}, status_code=422)
+    if not security.same(body.secret, secret):
+        _failures.append(time.time())
+        return JSONResponse({"error": "wrong secret"}, status_code=401)
+    if body.time is not None:
+        try:
+            age = time.time() - _alert_time(body.time)
+        except ValueError:
+            return JSONResponse({"error": "time: not a time"}, status_code=422)
+        if not -30 <= age <= 120:
+            return JSONResponse({"error": "this alert is too old"}, status_code=409)
+    # the same alert twice in a minute is the same alert
+    key = body.id or f"{body.symbol}:{body.side}:{body.interval}:{int(time.time() // 60)}"
+    store = ENGINE.pipeline.store
+    if not store.claim(f"tv:{key}"):
+        return {"ok": True, "duplicate": True}
+    try:
+        from starlette.concurrency import run_in_threadpool
+        cand, new = await run_in_threadpool(ENGINE.pipeline.from_webhook,
+                                            body.model_dump(exclude={"secret"}))
+    except Refused as e:
+        ENGINE.log(f"TradingView alert not used ({body.symbol[:20]}): {e}")
+        return JSONResponse({"error": str(e)}, status_code=409)
+    ENGINE.log(f"TradingView alert: {body.side} {cand.symbol} -> candidate"
+               + ("" if new else " (already followed)"))
+    return {"ok": True, "candidate": cand.id, "new": new}
 
 
 # ------------------------------------------------------------------ #
 #  Dashboard
 # ------------------------------------------------------------------ #
 
+def _with_session(res, request):
+    res.set_cookie(security.COOKIE, security.session_value(), httponly=True,
+                   samesite="strict", secure=request.url.scheme == "https",
+                   max_age=30 * 86400, path="/")
+    return res
+
+
 @app.get("/", response_class=HTMLResponse)
-def dashboard():
-    if WEBUI.exists():
-        return WEBUI.read_text(encoding="utf-8")
-    return DASHBOARD_HTML
+def dashboard(request: Request):
+    if security.has_session(request):
+        return FileResponse(WEBUI, media_type="text/html")
+    if security.may_auto_login(request):
+        return _with_session(FileResponse(WEBUI, media_type="text/html"), request)
+    return RedirectResponse("/login", status_code=303)
 
 
-DASHBOARD_HTML = r"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>CHRONOS TRADER</title>
-<style>
-:root{
-  --bg:#06090f; --panel:#0c1220; --panel2:#101a2e; --border:#1c2a44;
-  --txt:#d7e3f4; --dim:#5f7290; --green:#22d37e; --red:#ff4d67;
-  --cyan:#37c8f5; --gold:#f5b83d; --purple:#a78bfa;
-}
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--txt);font:13px/1.45 'Segoe UI',system-ui,sans-serif;padding:14px}
-h1{font-size:19px;letter-spacing:2px;color:var(--cyan)}
-h1 span{color:var(--gold)}
-.sub{color:var(--dim);font-size:11px;margin-top:2px}
-.grid{display:grid;grid-template-columns:1.15fr 1.5fr 1fr;gap:12px;margin-top:12px}
-@media(max-width:1100px){.grid{grid-template-columns:1fr}}
-.panel{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:12px;overflow:hidden}
-.panel h2{font-size:11px;letter-spacing:1.5px;color:var(--dim);text-transform:uppercase;margin-bottom:8px;
-  display:flex;justify-content:space-between;align-items:center}
-table{width:100%;border-collapse:collapse}
-td,th{padding:4px 6px;text-align:left;font-size:12px;border-bottom:1px solid #131e33}
-th{color:var(--dim);font-size:10px;text-transform:uppercase;letter-spacing:1px}
-.up{color:var(--green)} .down{color:var(--red)}
-.tag{font-size:9px;padding:1px 6px;border-radius:8px;border:1px solid var(--border);color:var(--dim)}
-.row{cursor:pointer} .row:hover{background:var(--panel2)}
-.row.sel{background:#12203a}
-.bar-wrap{background:#111c30;border-radius:4px;height:8px;position:relative;overflow:hidden}
-.bar{position:absolute;top:0;bottom:0}
-.member{display:flex;align-items:center;gap:8px;margin:5px 0}
-.member .nm{width:86px;font-size:11px;color:var(--dim)}
-.member .sc{width:44px;text-align:right;font-weight:600;font-size:12px}
-.big{font-size:26px;font-weight:700}
-.btn{background:var(--panel2);border:1px solid var(--border);color:var(--txt);border-radius:6px;
-  padding:5px 12px;font-size:11px;cursor:pointer}
-.btn:hover{border-color:var(--cyan)}
-.btn.primary{background:#0b2d46;border-color:var(--cyan);color:var(--cyan)}
-.pill{display:inline-block;padding:2px 10px;border-radius:12px;font-weight:700;font-size:12px}
-.pill.UP{background:#0a2e1f;color:var(--green);border:1px solid #14563a}
-.pill.DOWN{background:#331119;color:var(--red);border:1px solid #5d2130}
-.news-item{padding:5px 0;border-bottom:1px solid #131e33;font-size:11.5px}
-.news-item .src{color:var(--dim);font-size:10px}
-.log{font:10.5px/1.5 monospace;color:#8aa2c5;max-height:180px;overflow-y:auto;white-space:pre-wrap}
-.stat{display:inline-block;margin-right:16px}
-.stat .v{font-size:16px;font-weight:700}.stat .l{font-size:9px;color:var(--dim);text-transform:uppercase;letter-spacing:1px}
-.flex{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-input[type=number]{background:var(--panel2);border:1px solid var(--border);color:var(--txt);
-  border-radius:5px;padding:4px 6px;width:64px;font-size:12px}
-.switch{cursor:pointer;user-select:none}
-.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px}
-.plan td{font-size:11.5px}
-.reason{font-size:10.5px;color:var(--dim);font-style:italic;margin-top:2px}
-.scroll{max-height:320px;overflow-y:auto}
-::-webkit-scrollbar{width:6px}::-webkit-scrollbar-thumb{background:#22304d;border-radius:4px}
-.sim-warn{background:#3a2a08;border:1px solid #6b5216;color:var(--gold);padding:6px 10px;
-  border-radius:8px;font-size:11px;margin-top:8px;display:none}
-</style>
-</head>
-<body>
-<div class="flex" style="justify-content:space-between">
-  <div>
-    <h1>CHRONOS <span>TRADER</span></h1>
-    <div class="sub">AI Council: Chronos ML &bull; Gemini &bull; Groq &bull; Indicators &bull; Strategies &bull; News &mdash; auto trades with TP/SL</div>
-  </div>
-  <div class="panel" style="padding:8px 14px">
-    <span class="stat"><div class="v" id="balance">--</div><div class="l">Balance</div></span>
-    <span class="stat"><div class="v" id="equity">--</div><div class="l">Equity</div></span>
-    <span class="stat"><div class="v" id="chronosAcc">--</div><div class="l">Chronos Acc.</div></span>
-    <span class="stat"><div class="v" id="chronosN">--</div><div class="l">Samples</div></span>
-  </div>
-</div>
-<div class="sim-warn" id="simWarn">&#9888; Some feeds are SIMULATED (real market APIs unreachable from this sandbox). Run locally for true live data.</div>
+@app.get("/static/{name}")
+def static(name: str):
+    if not re.fullmatch(r"[a-z_]+\.(js|css)", name) or not (UI_DIR / name).is_file():
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return FileResponse(UI_DIR / name, headers={"Cache-Control": "no-cache"})
 
-<div class="grid">
-  <!-- LEFT: watchlist -->
-  <div class="panel">
-    <h2>Live Markets <span class="tag" id="mktCount">--</span></h2>
-    <div class="scroll">
-    <table id="mktTable">
-      <thead><tr><th>Asset</th><th>Type</th><th>Price</th><th>Chg%</th><th>Verdict</th><th>Live Pattern</th></tr></thead>
-      <tbody></tbody>
-    </table>
-    </div>
-    <h2 style="margin-top:12px">Settings</h2>
-    <div class="flex">
-      <label class="switch"><input type="checkbox" id="autoTrade"/> Auto-trade</label>
-      <label>Min conf <input type="number" id="minConf" step="5" min="0" max="100"/></label>
-      <label>Risk % <input type="number" id="riskPct" step="0.5" min="0.1" max="5"/></label>
-      <button class="btn" onclick="saveSettings()">Save</button>
-    </div>
-    <h2 style="margin-top:12px">Engine Log</h2>
-    <div class="log" id="log"></div>
-  </div>
 
-  <!-- MIDDLE: council -->
-  <div class="panel">
-    <h2>AI Council &mdash; <span id="selName" style="color:var(--cyan)">select an asset</span>
-      <button class="btn primary" onclick="askCouncil()" id="askBtn">ASK THE COUNCIL</button></h2>
-    <div id="councilBody"><div class="sub">Click an asset on the left, then press ASK THE COUNCIL to query Chronos + Gemini + Groq + indicators + strategies + news in detail.</div></div>
-  </div>
+@app.get("/login", response_class=HTMLResponse)
+def login_page():
+    return LOGIN_HTML
 
-  <!-- RIGHT: signals + positions + news -->
-  <div class="panel">
-    <h2>&#9889; Scanned Trade Signals <span class="tag" id="sigCount">--</span></h2>
-    <div class="sub" style="margin-bottom:6px">Every setup the bot found in the live market. <b style="color:var(--gold)">Click PLACE to take the trade.</b></div>
-    <div id="signals" class="scroll" style="max-height:270px"></div>
-    <h2 style="margin-top:10px">Open Positions <span class="tag" id="posCount">0</span></h2>
-    <div id="positions" class="scroll" style="max-height:180px"></div>
-    <h2 style="margin-top:10px">Live News <span class="tag" id="newsCount">--</span></h2>
-    <div id="newsList" class="scroll" style="max-height:170px"></div>
-  </div>
-</div>
 
-<!-- BOT ACTIVITY: what is the bot doing right now -->
-<div class="panel" style="margin-top:12px">
-  <h2>&#129302; Bot Activity - live view of everything the bot is doing
-    <span class="tag" id="actCounters">--</span></h2>
-  <div style="display:grid;grid-template-columns:2fr 1fr;gap:12px">
-    <div class="log" id="activity" style="max-height:240px"></div>
-    <div>
-      <h2>Market Timings</h2>
-      <div id="marketHours" class="scroll" style="max-height:220px;font-size:11px"></div>
-    </div>
-  </div>
-</div>
+@app.post("/login")
+async def login(request: Request):
+    from urllib.parse import parse_qs
+    if _too_many_failures():
+        return JSONResponse({"error": "too many wrong tokens; wait five minutes"},
+                            status_code=429)
+    form = parse_qs((await request.body()).decode("utf-8", "replace"))
+    if not security.same((form.get("token") or [""])[0].strip(), security.api_token()):
+        _failures.append(time.time())
+        return HTMLResponse(LOGIN_HTML.replace("<!--error-->", "<p>Wrong token.</p>"),
+                            status_code=401)
+    return _with_session(RedirectResponse("/", status_code=303), request)
 
-<!-- TRADE JOURNAL: full-width bottom panel -->
-<div class="panel" style="margin-top:12px">
-  <h2>&#128218; Trade Journal - why every trade closed <span class="tag" id="jrnStats">--</span></h2>
-  <div id="journal"></div>
-</div>
 
-<script>
-let selected=null, analysis={};
-const $=id=>document.getElementById(id);
-const fmt=(x,d)=>x==null?'--':Number(x).toLocaleString(undefined,{maximumFractionDigits:d??5});
-
-async function jget(u){const r=await fetch(u);return r.json();}
-async function jpost(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):null});return r.json();}
-
-function memberBar(name,score,detail){
-  if(score===null||score===undefined){
-    return `<div class="member"><div class="nm">${name}</div><div style="color:var(--dim);font-size:10px">no vote ${detail&&detail.error?('('+detail.error.slice(0,42)+')'):''}</div></div>`;
-  }
-  const pct=Math.min(100,Math.abs(score));
-  const col=score>=0?'var(--green)':'var(--red)';
-  const left=score>=0?'50%':(50-pct/2)+'%';
-  return `<div class="member"><div class="nm">${name}</div>
-    <div class="bar-wrap" style="flex:1"><div class="bar" style="left:${left};width:${pct/2}%;background:${col}"></div>
-    <div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:#2a3c5e"></div></div>
-    <div class="sc" style="color:${col}">${score>0?'+':''}${Math.round(score)}</div></div>`;
-}
-
-function renderCouncil(a){
-  if(!a){$('councilBody').innerHTML='<div class="sub">No analysis yet.</div>';return;}
-  const v=a.verdict;
-  const col=v.direction==='UP'?'var(--green)':'var(--red)';
-  const m=a.members||{};
-  const names={indicators:'INDICATORS',strategies:'STRATEGIES',patterns:'PATTERNS',news:'NEWS',chronos:'CHRONOS ML',gemini:'GEMINI',groq:'GROQ'};
-  let bars='';
-  for(const k of ['chronos','gemini','groq','indicators','strategies','patterns','news']){
-    if(m[k])bars+=memberBar(names[k],m[k].score,m[k].detail);
-  }
-  let patHtml='';
-  if(m.patterns&&m.patterns.detail&&m.patterns.detail.found&&m.patterns.detail.found.length){
-    const pf=m.patterns.detail.found;
-    patHtml=`<h2 style="margin-top:10px">Patterns Detected Live <span class="tag">${m.patterns.detail.bullish}&#9650; / ${m.patterns.detail.bearish}&#9660;</span></h2>
-      <div class="scroll" style="max-height:130px">`+pf.map(p=>{
-        const pc=p.score>0?'var(--green)':p.score<0?'var(--red)':'var(--dim)';
-        return `<div style="padding:3px 0;border-bottom:1px solid #131e33;font-size:11px">
-          <span style="color:${pc};font-weight:600">${p.score>0?'&#9650;':p.score<0?'&#9660;':'&#9654;'} ${p.name}</span>
-          <span class="sub">${p.bars_ago?p.bars_ago+' bars ago':'now'}${p.note?' - '+p.note:''}</span>
-          <span style="float:right;color:${pc}">${p.score>0?'+':''}${Math.round(p.score)}</span></div>`;
-      }).join('')+'</div>';
-  }
-  let reasons='';
-  if(m.gemini&&m.gemini.detail&&m.gemini.detail.reason)reasons+=`<div class="reason">Gemini: ${m.gemini.detail.reason}</div>`;
-  if(m.groq&&m.groq.detail&&m.groq.detail.reason)reasons+=`<div class="reason">Groq: ${m.groq.detail.reason}</div>`;
-  if(m.news&&m.news.detail&&m.news.detail.titles&&m.news.detail.titles.length)
-    reasons+=`<div class="reason">News: ${m.news.detail.titles[0]}</div>`;
-  const p=a.plan||{};
-  let abcdHtml='';
-  if(a.abcd){
-    const ab=a.abcd;
-    const acol=ab.direction==='bullish'?'var(--green)':'var(--red)';
-    abcdHtml=`<h2 style="margin-top:10px">A-B-C &rarr; D Projection <span class="tag" style="color:${acol}">${ab.direction}</span></h2>
-      <table class="plan"><tr><th>A</th><th>B</th><th>C</th><th>D = (B&times;C)&divide;A</th></tr>
-      <tr><td>${fmt(ab.A)}</td><td>${fmt(ab.B)}</td><td>${fmt(ab.C)}</td>
-      <td style="color:${acol};font-weight:700">${fmt(ab.D)}</td></tr></table>
-      <div class="sub" style="margin-top:3px">projected reaction/target level from live swing structure - needs price-action confirmation</div>`;
-  }
-  $('councilBody').innerHTML=`
-    <div class="flex" style="justify-content:space-between;margin-bottom:8px">
-      <div><span class="pill ${v.direction}">${v.direction}</span>
-        <span class="big" style="color:${col};margin-left:8px">${v.score>0?'+':''}${v.score}</span>
-        <span class="sub">confidence ${v.confidence}%</span></div>
-      <div class="sub">price ${fmt(a.price)} &bull; src: ${a.data_source} &bull; ${a.elapsed_sec}s</div>
-    </div>
-    ${bars}${reasons}${patHtml}${abcdHtml}
-    <h2 style="margin-top:10px">Auto Trade Plan</h2>
-    <table class="plan"><tr><th>Entry</th><th>Take Profit</th><th>Stop Loss</th><th>R:R</th></tr>
-    <tr><td>${fmt(p.entry)}</td><td class="up">${fmt(p.tp)}</td><td class="down">${fmt(p.sl)}</td><td>${p.rr}:1</td></tr></table>
-    <div class="sub" style="margin-top:3px">TP from: ${p.tp_source||'ATR x2R'}</div>
-    <div class="sub" style="margin-top:6px">Chronos: ${m.chronos?.detail?.samples_trained??'--'} samples trained,
-      ${m.chronos?.detail?.live_feedback??0} live feedbacks${m.chronos?.detail?.accuracy?(', accuracy '+m.chronos.detail.accuracy+'%'):''}</div>`;
-}
-
-async function askCouncil(){
-  if(!selected)return alert('Select an asset first');
-  $('askBtn').textContent='ASKING ALL MODELS...';$('askBtn').disabled=true;
-  try{const a=await jpost('/api/analyze/'+selected);analysis[selected]=a;renderCouncil(a);}
-  catch(e){alert('analysis failed: '+e)}
-  $('askBtn').textContent='ASK THE COUNCIL';$('askBtn').disabled=false;
-}
-
-function selectAsset(sym,name){
-  selected=sym;$('selName').textContent=name+' ('+sym+')';
-  renderCouncil(analysis[sym]);
-  document.querySelectorAll('.row').forEach(r=>r.classList.toggle('sel',r.dataset.sym===sym));
-}
-
-async function refreshMarket(){
-  const d=await jget('/api/market');
-  const rows=d.market.sort((a,b)=>a.type.localeCompare(b.type)||a.symbol.localeCompare(b.symbol));
-  $('mktCount').textContent=rows.length+' assets';
-  let sim=false;
-  $('mktTable').querySelector('tbody').innerHTML=rows.map(m=>{
-    if(m.source==='SIMULATED')sim=true;
-    const a=analysis[m.symbol];const v=a?a.verdict:null;
-    let pat='<span class="sub">--</span>';
-    const pf=a&&a.members&&a.members.patterns&&a.members.patterns.detail&&a.members.patterns.detail.found;
-    if(pf&&pf.length){
-      const p=pf[0];const pc=p.score>0?'var(--green)':p.score<0?'var(--red)':'var(--dim)';
-      pat=`<span style="color:${pc};font-size:10px">${p.score>0?'&#9650;':p.score<0?'&#9660;':'&#9654;'} ${p.name}</span>`;
-    }
-    return `<tr class="row ${m.symbol===selected?'sel':''}" data-sym="${m.symbol}" onclick="selectAsset('${m.symbol}','${m.name}')">
-      <td><span class="dot" style="background:${m.tick==='up'?'var(--green)':'var(--red)'}"></span>${m.name}
-        ${m.market_open===false?'<span class="tag" style="color:var(--red);border-color:#5d2130">CLOSED</span>':''}</td>
-      <td><span class="tag">${m.type}</span></td>
-      <td>${fmt(m.price)}</td>
-      <td class="${m.change_pct>=0?'up':'down'}">${m.change_pct>=0?'+':''}${m.change_pct}%</td>
-      <td>${v?`<span class="pill ${v.direction}" style="font-size:10px">${v.direction} ${Math.round(v.confidence)}</span>`:'<span class="sub">--</span>'}</td>
-      <td>${pat}</td></tr>`;
-  }).join('');
-  $('simWarn').style.display=sim?'block':'none';
-}
-
-async function refreshAnalysis(){
-  const d=await jget('/api/analysis');
-  analysis=d.analysis||{};
-  if(selected&&analysis[selected])renderCouncil(analysis[selected]);
-}
-
-async function refreshStatus(){
-  const s=await jget('/api/status');
-  $('balance').textContent='$'+fmt(s.balance,2);
-  $('equity').textContent='$'+fmt(s.equity,2);
-  $('equity').style.color=s.equity>=s.balance?'var(--green)':'var(--red)';
-  $('chronosAcc').textContent=s.chronos.accuracy!=null?s.chronos.accuracy+'%':(s.chronos.bootstrapping?'training...':'--');
-  $('chronosN').textContent=s.chronos.samples_trained+(s.chronos.pending_predictions?(' (+'+s.chronos.pending_predictions+' live)'):'');
-  if(document.activeElement.tagName!=='INPUT'){
-    $('autoTrade').checked=s.auto_trade;$('minConf').value=s.min_confidence;$('riskPct').value=s.risk_pct;
-  }
-  $('posCount').textContent=s.open_positions.length;
-  $('positions').innerHTML=s.open_positions.length?s.open_positions.map(p=>`
-    <div style="padding:5px 0;border-bottom:1px solid #131e33">
-      <b class="${p.side==='BUY'?'up':'down'}">${p.side}</b> ${p.symbol}
-      <span class="sub">@ ${fmt(p.entry)}</span>
-      <span style="float:right" class="${p.pnl>=0?'up':'down'}">${p.pnl>=0?'+':''}${fmt(p.pnl,2)}</span><br>
-      <span class="sub">TP ${fmt(p.tp)} &bull; SL ${fmt(p.sl)}${p.be_moved?' (BE)':''}</span>
-      <button class="btn" style="float:right;padding:1px 7px;font-size:9px" onclick="closePos('${p.id}')">close</button>
-    </div>`).join(''):'<div class="sub">no open positions</div>';
-}
-
-async function refreshSignals(){
-  const d=await jget('/api/signals');
-  const waiting=d.signals.filter(s=>s.status==='waiting');
-  $('sigCount').textContent=waiting.length+' waiting / '+d.total_scanned+' scanned total';
-  $('signals').innerHTML=d.signals.length?d.signals.map(s=>{
-    const col=s.side==='BUY'?'var(--green)':'var(--red)';
-    const secs=Math.max(0,Math.round(s.expires-Date.now()/1000));
-    const stat=s.status==='waiting'
-      ?`<button class="btn primary" style="font-weight:700" onclick="placeTrade('${s.symbol}',this)">&#9658; PLACE</button>
-        <span class="sub">${Math.floor(secs/60)}m${secs%60}s left</span>`
-      :s.status==='placed'
-      ?'<span class="tag" style="color:var(--green);border-color:var(--green)">PLACED</span>'
-      :'<span class="tag">EXPIRED</span>';
-    const why=(s.reasons||[]).slice(0,2).map(r=>`<div class="reason">&bull; ${r}</div>`).join('');
-    return `<div style="padding:6px 0;border-bottom:1px solid #131e33;${s.status!=='waiting'?'opacity:.55':''}">
-      <b style="color:${col}">${s.side}</b> <b>${s.symbol}</b>
-      <span class="tag">${s.type}</span>
-      <span class="sub">conf ${Math.round(s.confidence)}%</span>
-      <span style="float:right">${stat}</span><br>
-      <span class="sub">Entry ${fmt(s.entry)} &bull; <span class="up">TP ${fmt(s.tp)}</span> &bull;
-      <span class="down">SL ${fmt(s.sl)}</span> &bull; R:R ${s.rr??'--'}</span>
-      ${why}</div>`;
-  }).join(''):'<div class="sub">scanning live market... signals appear here when confidence &ge; threshold</div>';
-}
-
-async function placeTrade(sym,btn){
-  btn.textContent='PLACING...';btn.disabled=true;
-  const r=await fetch('/api/place/'+sym,{method:'POST'});
-  const d=await r.json();
-  if(d.ok){btn.textContent='&#10003; PLACED';}
-  else{alert('Could not place: '+d.error);btn.textContent='&#9658; PLACE';btn.disabled=false;}
-  refreshSignals();refreshStatus();
-}
-
-async function refreshJournal(){
-  const d=await jget('/api/journal');
-  const st=d.stats;
-  $('jrnStats').textContent=st.total?`${st.total} trades &bull; ${st.wins}W/${st.losses}L (${st.win_rate}%) &bull; PnL ${st.total_pnl>=0?'+':''}${st.total_pnl}`:'no closed trades yet';
-  $('jrnStats').innerHTML=$('jrnStats').textContent;
-  $('journal').innerHTML=d.journal.length?`
-    <table><thead><tr><th>Closed</th><th>Symbol</th><th>Side</th><th>Outcome</th><th>Entry</th>
-    <th>Exit</th><th>TP</th><th>SL</th><th>PnL</th><th>R</th><th>Held</th><th>Why it closed</th><th>Placed by</th></tr></thead>
-    <tbody>`+d.journal.map(j=>{
-      const oc=j.outcome==='WIN'?'up':j.outcome==='LOSS'?'down':'';
-      const rc=j.close_reason==='TP hit'?'up':(j.close_reason==='SL hit'?'down':'');
-      return `<tr class="row" onclick="toggleJrn('${j.id}')">
-        <td class="sub">${new Date(j.closed_at*1000).toLocaleTimeString()}</td>
-        <td><b>${j.symbol}</b></td>
-        <td class="${j.side==='BUY'?'up':'down'}">${j.side}</td>
-        <td class="${oc}" style="font-weight:700">${j.outcome}</td>
-        <td>${fmt(j.entry_price)}</td><td>${fmt(j.exit_price)}</td>
-        <td class="up">${fmt(j.tp)}</td><td class="down">${fmt(j.initial_sl)}</td>
-        <td class="${j.pnl>=0?'up':'down'}">${j.pnl>=0?'+':''}${fmt(j.pnl,2)}</td>
-        <td>${j.r_multiple!=null?(j.r_multiple>=0?'+':'')+j.r_multiple+'R':'--'}</td>
-        <td class="sub">${j.held_human}</td>
-        <td class="${rc}">${j.close_reason}${j.sl_moved_to_breakeven?' <span class="tag">BE</span>':''}</td>
-        <td class="sub">${j.placed_by}</td></tr>
-      <tr id="jrn-${j.id}" style="display:none"><td colspan="13" style="background:var(--panel2)">
-        <div style="padding:6px 10px">
-          <div class="sub" style="margin-bottom:4px"><b style="color:var(--cyan)">Close explanation:</b> ${j.close_explanation}</div>
-          <div class="sub"><b style="color:var(--cyan)">Why it was entered</b> (conf ${j.confidence_at_entry}%, council score ${j.council_score_at_entry}):</div>
-          ${(j.why_entered||[]).map(r=>`<div class="reason">&bull; ${r}</div>`).join('')||'<div class="sub">-</div>'}
-          <div class="sub" style="margin-top:4px"><b style="color:var(--cyan)">Votes at entry:</b> ${j.member_votes_at_entry?Object.entries(j.member_votes_at_entry).map(([k,v])=>`${k}: ${v==null?'--':(v>0?'+':'')+Math.round(v)}`).join(' &bull; '):'-'}</div>
-        </div></td></tr>`;
-    }).join('')+'</tbody></table>'
-    :'<div class="sub">Closed trades will appear here with the full story: entry, TP, SL, exit price, PnL, R-multiple, hold time, and exactly WHY the trade closed (TP hit / SL hit / breakeven stop / manual).</div>';
-}
-function toggleJrn(id){const r=document.getElementById('jrn-'+id);if(r)r.style.display=r.style.display==='none'?'':'none';}
-
-const KIND_COLORS={track:'#5f7290',analyze:'var(--cyan)',signal:'var(--gold)',trade:'var(--green)',chronos:'var(--purple)',news:'#e8853d',skip:'#e05555'};
-async function refreshActivity(){
-  const d=await jget('/api/activity');
-  const c=d.counters;
-  $('actCounters').innerHTML=`${c.price_ticks} price ticks &bull; ${c.council_runs} council runs &bull; ${c.llm_calls} AI calls &bull; ${c.patterns_seen} patterns seen &bull; ${c.news_refreshes} news scrapes &bull; ${c.skipped_closed} closed-market skips`;
-  $('activity').innerHTML=d.activity.map(a=>{
-    const col=KIND_COLORS[a.kind]||'var(--dim)';
-    return `<div><span style="color:${col}">[${new Date(a.ts*1000).toLocaleTimeString()}] ${a.kind.toUpperCase()}</span> ${a.msg}</div>`;
-  }).join('')||'starting up...';
-  const mk=Object.entries(d.markets||{});
-  $('marketHours').innerHTML=mk.length?mk.map(([sym,m])=>`
-    <div style="padding:3px 0;border-bottom:1px solid #131e33">
-      <span class="dot" style="background:${m.open?'var(--green)':'var(--red)'}"></span>
-      <b>${sym}</b> <span class="sub">${m.venue||''}</span>
-      <span style="float:right;color:${m.open?'var(--green)':'var(--red)'};font-size:10px">${m.open?'OPEN':'CLOSED'}</span><br>
-      <span class="sub" style="font-size:10px">${m.session||''}</span>
-    </div>`).join(''):'<div class="sub">loading...</div>';
-}
-
-async function refreshNews(){
-  try{
-    const d=await jget('/api/news');
-    $('newsCount').textContent=d.headlines.length+' from '+d.sources_ok.length+' sources';
-    $('newsList').innerHTML=d.headlines.slice(0,25).map(h=>{
-      const c=h.sentiment>0.05?'var(--green)':h.sentiment<-0.05?'var(--red)':'var(--dim)';
-      return `<div class="news-item"><span style="color:${c}">&#9679;</span> ${h.title}
-        <div class="src">${h.source}</div></div>`;}).join('')||'<div class="sub">no headlines (sources unreachable)</div>';
-  }catch(e){}
-}
-
-async function refreshLogs(){
-  const d=await jget('/api/logs');
-  $('log').textContent=d.logs.map(l=>new Date(l.ts*1000).toLocaleTimeString()+' '+l.msg).join('\n');
-}
-
-async function saveSettings(){
-  await jpost('/api/settings',{auto_trade:$('autoTrade').checked,
-    min_confidence:parseFloat($('minConf').value),risk_pct:parseFloat($('riskPct').value)});
-}
-async function closePos(id){await jpost('/api/close/'+id);refreshStatus();}
-
-refreshMarket();refreshStatus();refreshNews();refreshLogs();refreshAnalysis();refreshSignals();refreshJournal();refreshActivity();
-setInterval(refreshMarket,4000);
-setInterval(refreshStatus,4000);
-setInterval(refreshAnalysis,9000);
-setInterval(refreshSignals,5000);
-setInterval(refreshJournal,8000);
-setInterval(refreshActivity,4000);
-setInterval(refreshLogs,6000);
-setInterval(refreshNews,60000);
-</script>
-</body>
-</html>
-"""
+LOGIN_HTML = """<!doctype html><meta charset="utf-8"><title>Chronos - sign in</title>
+<style>body{background:#05080d;color:#cfe;font:15px monospace;display:grid;place-items:center;
+height:100vh;margin:0}form{width:340px}input,button{width:100%;padding:10px;margin-top:10px;
+background:#0b121b;color:#cfe;border:1px solid #234;font:inherit;box-sizing:border-box}
+p{color:#ff6b6b}</style><form method="post" action="/login"><b>CHRONOS</b>
+<div>Token (in data_store/api_token.txt on the computer that runs Chronos)</div>
+<!--error--><input name="token" type="password" autocomplete="current-password" autofocus
+aria-label="Token"><button>Sign in</button></form>"""

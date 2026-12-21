@@ -3,7 +3,7 @@ Live market data feeds with multi-source fallback.
 
 Priority chains (free / unlimited sources only):
   crypto : Binance -> Binance.Vision -> OKX -> Kraken -> Coinbase -> Yahoo -> SIM
-  stock/forex/index/futures/fund : Yahoo -> Stooq -> SIM
+  stock/forex/index/futures/fund : Yahoo -> SIM (Stooq for daily candles only)
 
 If every real source is unreachable (offline / firewalled sandbox) the feed
 drops into a realistic random-walk SIMULATOR so the whole bot keeps running,
@@ -13,6 +13,7 @@ import math
 import random
 import time
 import threading
+import zlib
 
 import requests
 
@@ -34,15 +35,24 @@ RESAMPLE = {"2m": ("1m", 2), "10m": ("5m", 2)}
 VALID_INTERVALS = ["1m", "2m", "5m", "10m", "15m", "30m", "1h"]
 
 
-def _resample(candles, k):
-    """Aggregate candles into buckets of k."""
+def _resample(candles, k, step=None):
+    """Aggregate candles into buckets of k, aligned to the clock (a 10m candle
+    starts at :00, :10, :20 ... whatever candle the list starts with)."""
+    if not candles:
+        return []
+    step = step or min((b["t"] - a["t"] for a, b in zip(candles, candles[1:])
+                        if b["t"] > a["t"]), default=60)
     out = []
-    for i in range(0, len(candles) - k + 1, k):
-        grp = candles[i:i + k]
-        out.append({"t": grp[0]["t"], "o": grp[0]["o"],
-                    "h": max(c["h"] for c in grp), "l": min(c["l"] for c in grp),
-                    "c": grp[-1]["c"], "v": sum(c["v"] for c in grp)})
-    return out
+    for c in candles:
+        t = c["t"] - c["t"] % (step * k)
+        if out and out[-1]["t"] == t:
+            b = out[-1]
+            b["h"], b["l"] = max(b["h"], c["h"]), min(b["l"], c["l"])
+            b["c"], b["v"] = c["c"], b["v"] + c["v"]
+        else:
+            out.append(dict(c, t=t))
+    # the first bucket may have started before the data did
+    return out[1:] if candles[0]["t"] % (step * k) else out
 
 
 # --------------------------------------------------------------------------- #
@@ -96,8 +106,9 @@ def _coinbase(symbol, interval="5m", limit=200):
              "l": float(k[1]), "c": float(k[4]), "v": float(k[5])} for k in rows][-limit:]
 
 
-def _yahoo(yahoo_symbol, interval="5m", limit=200):
-    rng = "1d" if interval == "1m" else ("5d" if interval in ("5m", "15m", "30m") else "1mo")
+def _yahoo(yahoo_symbol, interval="5m", limit=200, rng=None):
+    rng = rng or {"1m": "1d" if limit <= 200 else "5d", "5m": "5d",
+                  "15m": "1mo", "30m": "1mo", "1h": "3mo"}.get(interval, "1y")
     r = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{yahoo_symbol}",
                      params={"range": rng, "interval": interval},
                      headers=UA, timeout=TIMEOUT)
@@ -164,7 +175,7 @@ _sim_lock = threading.Lock()
 class _SimSeries:
     def __init__(self, symbol, step_sec=300):
         self.step_sec = step_sec
-        self.rng = random.Random(hash(symbol) & 0xFFFF)
+        self.rng = random.Random(zlib.crc32(symbol.encode()))
         base = _SIM_BASE.get(symbol, 100.0)
         self.candles = []
         price = base
@@ -224,13 +235,13 @@ def get_candles(asset, interval="5m", limit=200):
     Supports 1m 2m 5m 10m 15m 30m 1h (2m/10m are resampled)."""
     if interval in RESAMPLE:
         base, k = RESAMPLE[interval]
-        candles, src = get_candles(asset, base, limit * k)
-        return _resample(candles, k)[-limit:], src
+        candles, src = get_candles(asset, base, limit * k + k)
+        return _resample(candles, k, _IV_SEC[base])[-limit:], src
     key = f"{asset['symbol']}:{interval}:{limit}"
     with _cache_lock:
         hit = _cache.get(key)
         if hit and time.time() - hit[0] < CACHE_TTL:
-            return hit[1], hit[2]
+            return [dict(c) for c in hit[1]], hit[2]
 
     sym, typ = asset["symbol"], asset["type"]
     yh = asset.get("yahoo")
@@ -246,7 +257,8 @@ def get_candles(asset, interval="5m", limit=200):
                  ("coinbase", lambda: _coinbase(sym, interval, limit))]
     if yh:
         chain.append(("yahoo", lambda: _yahoo(yh, interval, limit)))
-    if st:
+    # Stooq's free file is DAILY only: never pass it off as intraday candles
+    if st and interval == "1d":
         chain.append(("stooq", lambda: _stooq(st, interval, limit)))
 
     for name, fn in chain:
@@ -255,14 +267,69 @@ def get_candles(asset, interval="5m", limit=200):
             if candles and len(candles) >= 30:
                 with _cache_lock:
                     _cache[key] = (time.time(), candles, name)
-                return candles, name
+                return [dict(c) for c in candles], name
         except Exception:
             continue
 
     candles = _simulated(sym, limit, interval)
     with _cache_lock:
         _cache[key] = (time.time(), candles, "SIMULATED")
-    return candles, "SIMULATED"
+    return [dict(c) for c in candles], "SIMULATED"
+
+
+def get_history(asset, interval="5m", bars=3000):
+    """More history for simulations: (candles, source). Real data only -
+    returns ([], reason) when none is available."""
+    if interval in RESAMPLE:
+        base, k = RESAMPLE[interval]
+        c, src = get_history(asset, base, bars * k)
+        return _resample(c, k, _IV_SEC[base])[-bars:], src
+    key = f"hist:{asset['symbol']}:{interval}:{bars}"
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit and time.time() - hit[0] < 600:
+            return [dict(c) for c in hit[1]], hit[2]
+    out, src = [], "none"
+    if asset["type"] == "crypto":
+        for name, host in (("binance", "https://api.binance.com"),
+                           ("binance.vision", "https://data-api.binance.vision")):
+            try:
+                end, got = None, {}
+                while len(got) < bars:
+                    prm = {"symbol": asset["symbol"], "interval": interval, "limit": 1000}
+                    if end:
+                        prm["endTime"] = end
+                    r = requests.get(f"{host}/api/v3/klines", params=prm,
+                                     headers=UA, timeout=TIMEOUT)
+                    r.raise_for_status()
+                    rows = r.json()
+                    new = {k[0]: k for k in rows if k[0] not in got}
+                    if not new:
+                        break
+                    got.update(new)
+                    end = min(new) - 1
+                out = [{"t": k[0] / 1000, "o": float(k[1]), "h": float(k[2]),
+                        "l": float(k[3]), "c": float(k[4]), "v": float(k[5])}
+                       for _, k in sorted(got.items())]
+                src = name
+                break
+            except Exception:
+                continue
+    if not out and asset.get("yahoo"):
+        try:
+            out = _yahoo(asset["yahoo"], interval, bars,
+                         {"1m": "7d", "1h": "2y"}.get(interval, "60d"))
+            src = "yahoo"
+        except Exception:
+            pass
+    if not out:                       # other exchanges give one page only
+        out, src = get_candles(asset, interval, min(bars, 300))
+        if src == "SIMULATED":
+            return [], "no real history available"
+    out = out[-bars:]
+    with _cache_lock:
+        _cache[key] = (time.time(), out, src)
+    return [dict(c) for c in out], src
 
 
 def get_price(asset):

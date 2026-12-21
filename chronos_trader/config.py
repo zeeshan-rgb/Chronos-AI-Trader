@@ -2,12 +2,15 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = ROOT / "data_store"
-DATA_DIR.mkdir(exist_ok=True)
+# Both can be pointed elsewhere (the tests do), so a test run never touches
+# the real data or credentials.
+DATA_DIR = Path(os.getenv("CHRONOS_DATA_DIR") or ROOT / "data_store")
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+ENV_FILE = Path(os.getenv("CHRONOS_ENV_FILE") or ROOT / ".env")
 
 
 def _load_env():
-    env_file = ROOT / ".env"
+    env_file = ENV_FILE
     if env_file.exists():
         for line in env_file.read_text(encoding="utf-8").splitlines():
             line = line.strip()
@@ -19,6 +22,55 @@ def _load_env():
 
 _load_env()
 
+
+def _flag(name, default):
+    return os.getenv(name, "true" if default else "false").strip().lower() \
+        in ("1", "true", "yes", "on")
+
+
+def _num(name, default, lo, hi):
+    """A bounded number from the environment; a bad value falls back."""
+    try:
+        v = float(os.getenv(name, "") or default)
+    except ValueError:
+        v = default
+    return min(hi, max(lo, v)) if v == v else default
+
+
+# ------------------------------------------------------------------ #
+# SAFETY SWITCHES. Read once, here, from the environment only. No API
+# endpoint, dashboard control or AI model can change the first two.
+# ------------------------------------------------------------------ #
+PAPER_TRADING = _flag("PAPER_TRADING", True)
+LIVE_TRADING_ENABLED = _flag("LIVE_TRADING_ENABLED", False)
+MT5_ENABLED = _flag("MT5_ENABLED", False)     # allow orders to the MT5 bridge
+
+
+def live_allowed():
+    """Real money needs BOTH switches turned on purpose."""
+    return LIVE_TRADING_ENABLED and not PAPER_TRADING
+
+
+# Risk limits, percent of capital unless noted. Hard ceilings are in code.
+RISK_LIMITS = {
+    "max_risk_per_trade_pct": _num("MAX_RISK_PER_TRADE_PCT", 1.0, 0.01, 5.0),
+    "max_daily_loss_pct": _num("MAX_DAILY_LOSS_PCT", 3.0, 0.1, 20.0),
+    "max_weekly_loss_pct": _num("MAX_WEEKLY_LOSS_PCT", 6.0, 0.1, 40.0),
+    "max_open_risk_pct": _num("MAX_OPEN_RISK_PCT", 5.0, 0.1, 30.0),
+    "max_open_positions": int(_num("MAX_OPEN_POSITIONS", 6, 1, 50)),
+    "max_correlated": int(_num("MAX_CORRELATED_POSITIONS", 2, 1, 20)),
+    "max_notional_x": _num("MAX_NOTIONAL_X", 2.0, 0.1, 30.0),
+    "min_reward_risk": _num("MIN_REWARD_RISK", 1.2, 0.1, 10.0),
+    "max_consecutive_losses": int(_num("MAX_CONSECUTIVE_LOSSES", 5, 1, 50)),
+    "news_blackout_min": _num("NEWS_BLACKOUT_MIN", 15, 0, 240),
+}
+
+# Network. Localhost unless a remote setup is configured on purpose.
+HOST = os.getenv("CHRONOS_HOST", "127.0.0.1")
+PORT = int(_num("CHRONOS_PORT", 8000, 1, 65535))
+ALLOWED_HOSTS = [h.strip().lower() for h in
+                 os.getenv("CHRONOS_ALLOWED_HOSTS", "").split(",") if h.strip()]
+
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 
@@ -29,7 +81,7 @@ MT5_SERVER = os.getenv("MT5_SERVER", "")
 PAPER_START_BALANCE = float(os.getenv("PAPER_START_BALANCE", "10000"))
 RISK_PER_TRADE_PCT = float(os.getenv("RISK_PER_TRADE_PCT", "1.0"))
 MIN_CONFIDENCE_TO_TRADE = float(os.getenv("MIN_CONFIDENCE_TO_TRADE", "35"))
-AUTO_TRADE = os.getenv("AUTO_TRADE", "true").lower() in ("1", "true", "yes")
+AUTO_TRADE = _flag("AUTO_TRADE", False)      # paper orders only, ever
 # TRADE_CAPITAL: the amount of money you actually want to trade with
 # (e.g. 1000). 0 = use the full account balance.
 TRADE_CAPITAL = float(os.getenv("TRADE_CAPITAL", "0"))

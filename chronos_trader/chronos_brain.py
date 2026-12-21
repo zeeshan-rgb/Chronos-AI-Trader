@@ -7,8 +7,9 @@ CHRONOS - the self-training ML brain.
     1. Bootstrap: on startup it replays historical candles of every watchlist
        asset and learns from thousands of "did price go up N bars later?"
        samples (this is the initial 'trading knowledge' training).
-    2. Online: every closed trade and every resolved prediction is fed back
-       so Chronos keeps learning from the live market while running.
+    2. Online: every resolved prediction trains a CHALLENGER copy. The model
+       that votes changes only when you promote the challenger
+       (core/intelligence.py).
 - Persists its weights to data_store/chronos_brain.json so knowledge survives restarts.
 """
 import json
@@ -122,7 +123,8 @@ def add_price_features(f, candles):
 
 
 class ChronosBrain:
-    def __init__(self):
+    def __init__(self, path=None):
+        self.path = path or BRAIN_PATH
         self.lock = threading.Lock()
         self.w = {k: 0.0 for k in FEATURES}
         self.lr = 0.03
@@ -155,7 +157,7 @@ class ChronosBrain:
 
     def _load(self):
         try:
-            data = json.loads(BRAIN_PATH.read_text(encoding="utf-8"))
+            data = json.loads(self.path.read_text(encoding="utf-8"))
             # brain version = the feature set; if features changed, retrain fresh
             if data.get("features") != FEATURES:
                 return
@@ -170,7 +172,8 @@ class ChronosBrain:
 
     def save(self):
         with self.lock:
-            BRAIN_PATH.write_text(json.dumps({
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({
                 "features": FEATURES,
                 "w": self.w, "samples_trained": self.samples_trained,
                 "bootstrap_done": self.bootstrap_done,
@@ -178,6 +181,7 @@ class ChronosBrain:
                 "correct": self.correct, "total_scored": self.total_scored,
                 "knowledge_rules": len(all_rules()),
             }, indent=1), encoding="utf-8")
+            tmp.replace(self.path)
 
     # ------------------------------------------------------------- #
     def predict(self, f):
@@ -240,8 +244,8 @@ class ChronosBrain:
                     candles, src = get_candles_fn(asset, interval, limit)
                 except Exception:
                     continue
-                if len(candles) < 120:
-                    continue
+                if len(candles) < 120 or src == "SIMULATED":
+                    continue            # never learn from made-up prices
                 for horizon in horizons:
                     step = max(1, (len(candles) - 80 - horizon) // 30)
                     for i in range(80, len(candles) - horizon, step):

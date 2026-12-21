@@ -1,0 +1,102 @@
+"""
+Is this market data good enough to act on?
+
+Every decision uses COMPLETED candles only. The unfinished candle is kept
+apart as the live price. Anything simulated, stale, on the wrong timeframe or
+damaged is marked, and the reasons travel with the data.
+"""
+import math
+import time
+from collections import Counter
+from dataclasses import dataclass, field
+
+from .. import feeds
+
+STEP = {"1m": 60, "2m": 120, "5m": 300, "10m": 600, "15m": 900, "30m": 1800,
+        "1h": 3600}
+# sources known to serve the requested intraday timeframe
+REAL_SOURCES = {"binance", "binance.vision", "okx", "kraken", "coinbase", "yahoo"}
+
+
+@dataclass
+class Snapshot:
+    symbol: str
+    interval: str
+    source: str
+    bars: list                     # completed candles only, oldest first
+    price: float = 0.0             # latest price seen (may be the live candle)
+    bar_close: float = 0.0         # when the last completed candle closed
+    age: float = 1e9               # seconds since that close
+    problems: list = field(default_factory=list)
+
+    @property
+    def simulated(self):
+        return self.source not in REAL_SOURCES
+
+    @property
+    def ok(self):
+        return not self.problems
+
+
+def _sound(c):
+    try:
+        v = [float(c[k]) for k in ("t", "o", "h", "l", "c", "v")]
+    except (KeyError, TypeError, ValueError):
+        return False
+    _, o, h, l, cl, vol = v
+    return all(math.isfinite(x) for x in v) and l > 0 and vol >= 0 \
+        and h >= max(o, cl) - 1e-9 * h and l <= min(o, cl) + 1e-9 * h
+
+
+def max_age(interval):
+    """A completed candle may be this old: one and a half candles plus a
+    minute for free feeds that lag."""
+    return STEP[interval] * 1.5 + 60
+
+
+def build(symbol, interval, candles, source, now=None, need=60):
+    now = time.time() if now is None else now
+    step = STEP[interval]
+    snap = Snapshot(symbol, interval, source, [])
+    good = {}
+    bad = 0
+    for c in candles or []:
+        if _sound(c):
+            good[float(c["t"])] = c
+        else:
+            bad += 1
+    rows = [good[t] for t in sorted(good)]
+    if not rows:
+        snap.problems.append("no usable candles")
+        return snap
+    if bad > max(2, 0.02 * len(candles)):
+        snap.problems.append(f"{bad} damaged candles")
+    if rows[-1]["t"] > now + step:
+        snap.problems.append("candles dated in the future")
+    snap.price = float(rows[-1]["c"])
+    if not snap.simulated:
+        # drop off-grid rows (a live tick posing as a candle)
+        grid = Counter(int(r["t"]) % step for r in rows).most_common(1)[0][0]
+        rows = [r for r in rows if int(r["t"]) % step == grid]
+        gaps = sorted(b["t"] - a["t"] for a, b in zip(rows, rows[1:]))
+        if gaps and gaps[len(gaps) // 2] != step:
+            snap.problems.append(
+                f"wrong timeframe: candles are {gaps[len(gaps) // 2] / 60:g} min "
+                f"apart, wanted {step / 60:g}")
+    snap.bars = [dict(r) for r in rows if r["t"] + step <= now]
+    if snap.simulated:
+        snap.problems.append(f"simulated or unknown data source ({source})")
+    if len(snap.bars) < need:
+        snap.problems.append(f"only {len(snap.bars)} completed candles, need {need}")
+    if snap.bars:
+        snap.bar_close = snap.bars[-1]["t"] + step
+        snap.age = now - snap.bar_close
+        if snap.age > max_age(interval):
+            snap.problems.append(f"stale: last completed candle closed "
+                                 f"{snap.age / 60:.0f} min ago")
+    return snap
+
+
+def load(asset, interval, limit=300, now=None, need=60):
+    candles, source = feeds.get_candles(asset, interval, limit)
+    return build(asset["symbol"], interval, candles, source, now, need)
