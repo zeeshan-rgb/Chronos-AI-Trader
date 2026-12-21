@@ -1,19 +1,52 @@
 # CHRONOS TRADER
 
-AI-powered multi-market trading bot: **live tracking of crypto, stocks, forex, futures, indices and funds**, auto trade placement with **auto TP / SL / breakeven / ATR trailing**, open-source **news scraping + sentiment**, technical **indicators + strategies**, and an **AI Council** (Chronos ML brain + Gemini + Groq) that votes on every asset. Chronos **auto-trains itself** — first on a built-in trading knowledge base + historical candles, then continuously on every closed trade.
+A local trading desk for crypto, stocks, forex, futures, indices and funds. It
+scans live markets, confirms setups, sizes and checks each order, and trades on
+a **paper account after you approve**. An AI Council (Chronos ML brain, plus
+Gemini and Groq if you add keys) gives a second opinion; it can never override
+the risk check.
+
+> Paper trading is the default and real-money trading is off. In the studies run
+> so far the built-in rules show **no edge after costs**
+> ([details](docs/CHRONOS_TIME_MACHINE.md)). Nothing here is financial advice.
 
 ## Quick start
 
 ```bash
 pip install -r requirements.txt
-python run.py
-# CHRONOS opens in your browser at http://localhost:8501 (Streamlit control center)
-# optional: python run.py --api   -> also starts the REST API / MT5 bridge on :8000
+python run.py                # http://127.0.0.1:8000
+python run_tests.py          # tests (pip install -r requirements-dev.txt first)
 ```
 
-**You operate everything from the CHRONOS app** — he speaks his status at the top, and you get tabs for: 📡 Live Markets, ⚡ Trade Signals (click PLACE to authorize), 🧠 AI Council (ask any asset UP or DOWN), 📈 Positions, 📕 Journal, 🤖 Chronos Activity (live narration of everything he's doing), 📰 News. Controls (auto-trade, confidence, risk) live in the sidebar.
+On Windows you can double-click `start.bat`. No API key is needed: prices come
+from Binance, OKX, Kraken, Coinbase, Yahoo Finance and Stooq. The optional AI
+keys go in `.env` or behind the **KEYS** button.
 
-API keys live in `.env` (Gemini + Groq only — all market data comes from free, unlimited sources: Binance, OKX, Kraken, Coinbase, Yahoo Finance, Stooq).
+## The screen
+
+**Terminal** is the original dashboard: charts, market watch, signals, council,
+news, journal, backtest. The other tabs follow a trade from idea to result:
+
+| Tab | Shows |
+| --- | --- |
+| Market Scanner, Trade Candidates, Entry Monitor | Setups found, and what each still waits for |
+| Exit Planner, Position Sizing | Your own stop, target or time limit; a size calculator |
+| Order Approval, Execution Monitor | Tickets to approve, what happened to each order |
+| Risk Dashboard, Intelligent Alerts | Limits used, blocked orders, price alerts |
+| Time Machine | Replay, walk-forward and Monte Carlo on real history |
+| Strategy Analytics, AI Council Intelligence | Results by strategy; how often each member was right |
+| Portfolio Performance, Trade Journal | The paper account |
+
+**Halt trading** at the top right stops new orders at once.
+
+## Documents
+
+[Architecture](docs/CHRONOS_ARCHITECTURE.md) ·
+[Risk, execution, MT5 and TradingView setup](docs/CHRONOS_RISK_AND_EXECUTION.md) ·
+[Time Machine](docs/CHRONOS_TIME_MACHINE.md) ·
+[Test report](docs/CHRONOS_TEST_REPORT.md) ·
+[Audit](docs/CHRONOS_COMPLETE_AUDIT.md) ·
+[Roadmap](docs/CHRONOS_IMPLEMENTATION_ROADMAP.md)
 
 ### 🤗 Optional Hugging Face AI upgrades (free, local, no API limits)
 
@@ -50,8 +83,8 @@ Unlocks two extra intelligence sources (bot runs fine without them):
 - **Bot Activity panel**: a live narration of everything the bot does — price tick cycles, council runs, news scrapes, patterns seen, signals found, trades placed/closed, Chronos live-lessons, closed-market skips — with running counters.
 - **8 strategy engines**: TrendFollowing, MeanReversion, Breakout, MACDCross, VWAPPullback, ABCD_Projection, **OrderFlow** (volume-weighted delta, absorption, wick rejection, imbalance flips) and **MathModel** (linear-regression channel + z-scores, variance-ratio regime test, momentum z-score, Fibonacci confluence).
 - **Reference docs**: `GET /api/reference` describes every indicator (what it is, how it's scored, details) and every strategy engine.
-- **Signals → click to place**: every setup the bot finds (confidence ≥ threshold) is published in the **Scanned Trade Signals** panel with side, entry, TP, SL, R:R and the top reasons. Nothing is placed until **you click PLACE** (signals stay clickable for `SIGNAL_TTL_SEC`, default 15 min, and execute at the live price with drift-adjusted TP/SL). Flip `AUTO_TRADE=true` in `.env` (or the dashboard toggle) and the bot places them itself.
-- **Trade management**: ATR-based TP/SL at order time, SL→breakeven at +1R, ATR trailing after +1.5R. Trades stay open until TP, SL/breakeven stop, or you close them manually. When a valid A-B-C-D projection agrees with the verdict, the **D level is used as the take-profit target**.
+- **Signals become tickets**: a setup above the confidence threshold appears in the signal deck. **PREPARE** opens an order ticket with size, price range, stop, target and risk check. Nothing is placed until you approve that ticket. With auto-trade on, confirmed setups that pass every rule are traded on paper.
+- **Trade management**: stop and target at entry, part of the position taken at about 1R and 2R, stop moved to the entry after the first part, then an ATR trailing stop. Cash markets are closed before the bell. When a valid A-B-C-D projection agrees, the **D level is used as the target**.
 - **Trade journal**: every closed trade is written to `data_store/trade_journal.json` and shown in the dashboard's journal table — outcome (WIN/LOSS), entry & exit price, TP, SL, PnL, R-multiple, hold time, **why it closed** (TP hit / SL hit / breakeven stop / manual) and **why it was entered** (member votes + reasons at entry). Click any row to expand the full story.
 - **Live pattern recognition** (`patterns.py`) — a dedicated council member scans every asset's live chart for **triple+ candlestick sequences + ~25 chart patterns**:
   - *Candlestick (triple+ bar sequences only — singles/doubles removed as noise)*: Morning/Evening Star (+ Doji Star variants), Three White Soldiers, Three Black Crows, Upside/Downside Tasuki Gap, Side-by-Side White Lines, Rising/Falling Three Methods.
@@ -63,8 +96,8 @@ Unlocks two extra intelligence sources (bot runs fine without them):
   - the level alone is *not* an automatic signal — it votes toward D as a magnet while price travels, goes neutral ("wait & watch") when price reaches D, and the council + confirmation decide the trade.
 - **Chronos auto-training** (3 layers):
   1. Boots with a built-in knowledge base (market structure, indicators, strategies incl. A-B-C-D, risk management, market movement causes) encoded as model priors and injected into every LLM prompt.
-  2. Bootstrap-trains on historical candles of the whole watchlist across **multiple timeframes (5m + 15m) and horizons** ("did price rise N bars later?").
-  3. **Live-lesson loop**: every council prediction is registered and re-checked against the real market ~30 min later — Chronos trains on what actually happened, even when no trade was placed. Closed trades feed back too. Brain persisted in `data_store/chronos_brain.json`.
+  2. Trains on real historical candles of the watchlist at first start, across timeframes and horizons.
+  3. Every council forecast is marked right or wrong six candles later. A **challenger** model learns from them; the voting **champion** changes only when you promote a challenger that did clearly better on 300 or more forecasts.
 
 ## Endpoints
 
@@ -74,22 +107,23 @@ Unlocks two extra intelligence sources (bot runs fine without them):
 | `GET /api/market` | live quotes, all assets |
 | `POST /api/analyze/{symbol}` | full AI-council analysis |
 | `GET /api/news` | scraped headlines + high-impact economic calendar |
-| `GET /api/signals` | every trade setup scanned from the live market (click-to-place) |
-| `POST /api/place/{symbol}` | place a scanned signal — used by the PLACE button |
+| `GET /api/signals` | every trade setup scanned from the live market  |
+| `POST /api/place/{symbol}` | prepare an order ticket for a signal (it does not trade) |
+| `POST /api/v2/orders/{id}/approve` | approve a ticket by its fingerprint |
+| `/api/v2/...` | the trading desk tabs |
 | `GET /api/journal` | closed-trade journal: entry/TP/SL/exit, why it closed, stats |
 | `GET /api/activity` | live feed of what the bot is doing + counters + market hours |
 | `GET /api/reference` | detailed description of every indicator & strategy engine |
 | `GET /api/status` | balance, equity, positions, Chronos stats |
 | `POST /api/settings` | auto_trade / min_confidence / risk_pct |
-| `GET /mt5/commands` | MT5 EA polls this for live orders |
-| `POST /webhook/tradingview` | TradingView alerts push here |
+| `GET /mt5/commands` | the MT5 bridge collects approved orders (own token) |
+| `POST /webhook/tradingview` | TradingView alerts create setups (secret needed) |
 
-## Going live
+Every endpoint except the webhook and the sign-in page needs a session or the local API token.
 
-- **MT5 (forex)**: compile `mt5_bridge/ChronosBridge.mq5` in MetaEditor on the Windows machine where MT5 runs with *your* login — the EA polls the bot for signals and places real orders with TP/SL. Set `EnableLive=true` only when ready. Your MT5 password never touches the bot.
-- **TradingView**: point your alert webhooks at `/webhook/tradingview`, or read signals from `/mt5/commands` with any executor.
+## Notes
 
-## ⚠️ Notes
-
-- If real market APIs are unreachable (e.g. sandboxed network) feeds fall back to a clearly-labeled **SIMULATED** random walk so everything still runs — run locally for true live data.
-- Paper trading by default. Live trading is real financial risk — nothing here is financial advice.
+- MT5 and TradingView are optional and off until you set them up:
+  [instructions](docs/CHRONOS_RISK_AND_EXECUTION.md). The MT5 bridge has not been compiled or tested yet; use a demo account.
+- When no feed answers, charts show a clearly labelled **SIMULATED** price. It can never create a signal, train a model or fill an order.
+- Ideas for the scanner, exits and Monte Carlo come from the [day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill) project (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

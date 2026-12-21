@@ -1,109 +1,284 @@
 //+------------------------------------------------------------------+
-//| ChronosBridge.mq5 - executes Chronos Trader signals inside MT5     |
+//| ChronosBridge.mq5 - carries out orders you approved in Chronos     |
 //|                                                                  |
-//| SETUP (on your Windows machine running MetaTrader 5):            |
-//| 1. Run the Chronos Trader bot (python run.py) on the same machine |
-//|    or a machine MT5 can reach, note the URL (e.g. 127.0.0.1:8000)|
-//| 2. In MT5: Tools > Options > Expert Advisors >                   |
-//|    check "Allow WebRequest for listed URL" and add:              |
-//|    http://127.0.0.1:8000                                         |
-//| 3. Compile this EA in MetaEditor, attach it to ANY chart.        |
-//| 4. It polls /mt5/commands every few seconds and places the       |
-//|    orders (with TP/SL) on your MT5 account using your login      |
-//|    - you never share your MT5 password with the bot.             |
+//| SETUP (use a DEMO account)                                        |
+//| 1. In Chronos's .env set MT5_ENABLED=true and restart Chronos.     |
+//| 2. MT5: Tools > Options > Expert Advisors > tick "Allow WebRequest |
+//|    for listed URL" and add  http://127.0.0.1:8000                 |
+//| 3. Compile this file in MetaEditor and attach it to one chart.    |
+//| 4. Paste the token from data_store\bridge_token.txt into the      |
+//|    BridgeToken input.                                             |
+//|                                                                  |
+//| It never needs your MT5 password. It refuses to trade on a real   |
+//| account unless EnableLive is true here AND live trading is        |
+//| switched on in Chronos.                                           |
+//|                                                                  |
+//| Every order carries Chronos's order id. An id that was already    |
+//| tried is never sent again, also after a restart of MT5.           |
 //+------------------------------------------------------------------+
 #property strict
+#property version "2.00"
 
-input string ChronosURL   = "http://127.0.0.1:8000";
-input int    PollSeconds = 5;
-input double LotCap      = 0.50;   // max lot size safety cap
-input bool   EnableLive  = false;  // MUST be set true to actually trade
+input string ChronosURL  = "http://127.0.0.1:8000";
+input string BridgeToken = "";
+input int    PollSeconds = 3;
+input double LotCap      = 0.10;   // largest order in lots
+input bool   EnableLive  = false;  // real accounts stay blocked while false
 
-datetime lastPoll = 0;
+#define MAGIC 20260815
+#define TRIED "CHR_"               // global variable prefix: ids already tried
 
-// Map Chronos symbols to your broker's MT5 symbol names here:
 string MapSymbol(string s)
   {
-   if(s=="XAUUSD") return "XAUUSD";
-   if(s=="EURUSD") return "EURUSD";
-   if(s=="GBPUSD") return "GBPUSD";
-   if(s=="USDJPY") return "USDJPY";
    if(s=="BTCUSDT") return "BTCUSD";
    if(s=="ETHUSDT") return "ETHUSD";
+   // add your broker's names here if they differ, e.g. "EURUSD.a"
    return s;
   }
 
-int OnInit(){ EventSetTimer(PollSeconds); return(INIT_SUCCEEDED); }
-void OnDeinit(const int reason){ EventKillTimer(); }
-
-string GetJson(string url)
+string UnmapSymbol(string s)
   {
-   char data[]; char result[]; string headers;
-   int res = WebRequest("GET", url, "", 5000, data, result, headers);
-   if(res==-1){ Print("WebRequest failed - add URL in Options>Expert Advisors"); return ""; }
-   return CharArrayToString(result);
+   if(s=="BTCUSD") return "BTCUSDT";
+   if(s=="ETHUSD") return "ETHUSDT";
+   return s;
   }
 
-// very small JSON field extractor
-string JField(string json, string key)
+bool IsDemo() { return AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO; }
+bool MayTrade() { return IsDemo() || EnableLive; }
+
+int OnInit()
   {
-   int p = StringFind(json, "\""+key+"\"");
-   if(p<0) return "";
-   p = StringFind(json, ":", p) + 1;
-   while(StringGetCharacter(json,p)==' ') p++;
-   bool q = (StringGetCharacter(json,p)=='"');
-   if(q) p++;
-   int e = p;
-   while(e<StringLen(json))
+   if(StringLen(BridgeToken)<20)
+     { Print("Chronos: set the BridgeToken input first"); return(INIT_PARAMETERS_INCORRECT); }
+   if(!IsDemo() && !EnableLive)
+      Print("Chronos: this is NOT a demo account; orders will be refused");
+   EventSetTimer(PollSeconds);
+   return(INIT_SUCCEEDED);
+  }
+void OnDeinit(const int reason) { EventKillTimer(); }
+
+//--- HTTP -----------------------------------------------------------
+bool Http(string method, string path, string body, string &reply)
+  {
+   char data[], result[]; string headers_out;
+   string headers = "Content-Type: application/json\r\nX-Bridge-Token: "+BridgeToken+"\r\n";
+   if(body!="")
      {
-      ushort c = StringGetCharacter(json,e);
-      if(q && c=='"') break;
-      if(!q && (c==',' || c=='}')) break;
+      int n = StringToCharArray(body, data, 0, WHOLE_ARRAY, CP_UTF8);
+      ArrayResize(data, n-1);                       // drop the closing zero
+     }
+   ResetLastError();
+   int code = WebRequest(method, ChronosURL+path, headers, 5000, data, result, headers_out);
+   if(code==-1) { Print("Chronos: WebRequest failed, error ", GetLastError(),
+                        " (is the URL allowed in Options?)"); return false; }
+   reply = CharArrayToString(result, 0, WHOLE_ARRAY, CP_UTF8);
+   if(code!=200) { Print("Chronos: ", path, " answered ", code, " ", reply); return false; }
+   return true;
+  }
+
+//--- a value inside ONE flat JSON object ----------------------------
+string Field(string obj, string key)
+  {
+   int p = StringFind(obj, "\""+key+"\"");
+   if(p<0) return "";
+   p = StringFind(obj, ":", p);
+   if(p<0) return "";
+   p++;
+   while(StringGetCharacter(obj,p)==' ') p++;
+   bool quoted = (StringGetCharacter(obj,p)=='"');
+   if(quoted) p++;
+   int e = p;
+   while(e<StringLen(obj))
+     {
+      ushort c = StringGetCharacter(obj,e);
+      if(quoted ? c=='"' : (c==',' || c=='}')) break;
       e++;
      }
-   return StringSubstr(json, p, e-p);
+   return StringSubstr(obj, p, e-p);
   }
 
-void OnTimer()
+string Num(double v, int digits=8) { return DoubleToString(v, digits); }
+
+//--- the order id travels in the position comment -------------------
+string ShortId(string id) { return StringSubstr(id, 4, 16); }     // "ord_" + 16 hex
+string FullId(string comment)
+  { return StringSubstr(comment,0,4)=="CHR:" ? "ord_"+StringSubstr(comment,4,16) : ""; }
+
+bool Tried(string id) { return GlobalVariableCheck(TRIED+ShortId(id)); }
+bool MarkTried(string id)
   {
-   string body = GetJson(ChronosURL + "/mt5/commands");
-   if(body=="" || StringFind(body,"\"commands\": []")>=0 || StringFind(body,"\"commands\":[]")>=0)
-      return;
+   if(GlobalVariableSet(TRIED+ShortId(id), (double)TimeLocal())==0) return false;
+   GlobalVariablesFlush();                          // on disk before the order goes out
+   return true;
+  }
 
-   // naive split on "{"id" occurrences inside commands array
-   int pos = 0;
-   while(true)
+void Ack(string id, bool ok, string ticket, double price, double qty, string error)
+  {
+   string reply;
+   StringReplace(error, "\"", "'");
+   Http("POST", "/mt5/ack", "{\"id\":\""+id+"\",\"ok\":"+(ok?"true":"false")+
+        ",\"ticket\":\""+ticket+"\",\"price\":"+Num(price)+",\"qty\":"+Num(qty)+
+        ",\"error\":\""+error+"\"}", reply);
+  }
+
+ENUM_ORDER_TYPE_FILLING Filling(string symbol)
+  {
+   long m = SymbolInfoInteger(symbol, SYMBOL_FILLING_MODE);
+   if((m & SYMBOL_FILLING_FOK)!=0) return ORDER_FILLING_FOK;
+   if((m & SYMBOL_FILLING_IOC)!=0) return ORDER_FILLING_IOC;
+   return ORDER_FILLING_RETURN;
+  }
+
+//--- open one approved order ----------------------------------------
+void Open(string o)
+  {
+   string id = Field(o,"id"), side = Field(o,"side");
+   string symbol = MapSymbol(Field(o,"symbol"));
+   double qty = StringToDouble(Field(o,"qty"));
+   double sl = StringToDouble(Field(o,"sl")), tp = StringToDouble(Field(o,"tp"));
+   double low = StringToDouble(Field(o,"price_low")), high = StringToDouble(Field(o,"price_high"));
+
+   if(StringLen(id)!=20) { Print("Chronos: bad order id"); return; }
+   if(Tried(id)) { Print("Chronos: ", id, " was already tried; not sent again"); return; }
+   if(!MayTrade()) { Ack(id,false,"",0,0,"not a demo account and EnableLive is false"); return; }
+   if(side!="BUY" && side!="SELL") { Ack(id,false,"",0,0,"bad side"); return; }
+   if(!SymbolSelect(symbol,true)) { Ack(id,false,"",0,0,"symbol not at this broker: "+symbol); return; }
+
+   MqlTick t;
+   if(!SymbolInfoTick(symbol,t) || TimeTradeServer()-t.time>60)
+     { Ack(id,false,"",0,0,"no fresh price"); return; }
+   double price = side=="BUY" ? t.ask : t.bid;
+   if(price<low || price>high) { Ack(id,false,"",0,0,"price left the approved band"); return; }
+   if(side=="BUY" ? !(sl<price && tp>price) : !(sl>price && tp<price))
+     { Ack(id,false,"",0,0,"stop or target on the wrong side"); return; }
+
+   // units -> lots, always rounded DOWN
+   double contract = SymbolInfoDouble(symbol,SYMBOL_TRADE_CONTRACT_SIZE);
+   double step = SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP);
+   double minv = SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN);
+   if(contract<=0 || step<=0) { Ack(id,false,"",0,0,"no contract details"); return; }
+   double lots = MathFloor(MathMin(qty/contract, LotCap)/step+1e-9)*step;
+   if(lots<minv) { Ack(id,false,"",0,0,"size is below the broker's smallest lot"); return; }
+
+   int digits = (int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
+   MqlTradeRequest req; MqlTradeResult res; MqlTradeCheckResult chk;
+   ZeroMemory(req); ZeroMemory(res); ZeroMemory(chk);
+   req.action = TRADE_ACTION_DEAL;  req.symbol = symbol;  req.volume = NormalizeDouble(lots,8);
+   req.type = side=="BUY" ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+   req.price = price;  req.sl = NormalizeDouble(sl,digits);  req.tp = NormalizeDouble(tp,digits);
+   req.deviation = 20;  req.magic = MAGIC;  req.comment = "CHR:"+ShortId(id);
+   req.type_filling = Filling(symbol);
+   if(!OrderCheck(req,chk)) { Ack(id,false,"",0,0,"broker check: "+chk.comment); return; }
+   if(!MarkTried(id)) { Ack(id,false,"",0,0,"could not record the order id"); return; }
+
+   bool sent = OrderSend(req,res);
+   if(sent && (res.retcode==TRADE_RETCODE_DONE || res.retcode==TRADE_RETCODE_DONE_PARTIAL))
+      Ack(id,true,IntegerToString((long)res.order),res.price,res.volume*contract,"");
+   else if(res.retcode==TRADE_RETCODE_TIMEOUT || res.retcode==TRADE_RETCODE_CONNECTION)
+      Print("Chronos: no clear answer for ", id, "; the next report will settle it");
+   else
+      Ack(id,false,"",0,0,"rejected, code "+IntegerToString((int)res.retcode));
+  }
+
+//--- close the position of one order --------------------------------
+void Close(string o)
+  {
+   string id = Field(o,"id");
+   for(int i=PositionsTotal()-1; i>=0; i--)
      {
-      pos = StringFind(body, "\"action\"", pos);
-      if(pos<0) break;
-      string chunk = StringSubstr(body, pos-200>0?pos-200:0, 700);
-      string side   = JField(chunk, "side");
-      string symbol = MapSymbol(JField(chunk, "symbol"));
-      double tp     = StringToDouble(JField(chunk, "tp"));
-      double sl     = StringToDouble(JField(chunk, "sl"));
-      double conf   = StringToDouble(JField(chunk, "confidence"));
-      pos += 8;
-
-      if(!EnableLive){ Print("Chronos signal (dry-run): ",side," ",symbol," TP=",tp," SL=",sl," conf=",conf); continue; }
-      if(symbol=="" || (side!="BUY" && side!="SELL")) continue;
-
-      double lot = MathMin(LotCap, 0.01 * MathMax(1.0, conf/20.0));
+      ulong ticket = PositionGetTicket(i);
+      if(ticket==0 || PositionGetInteger(POSITION_MAGIC)!=MAGIC) continue;
+      if(FullId(PositionGetString(POSITION_COMMENT))!=id) continue;
+      string symbol = PositionGetString(POSITION_SYMBOL);
+      bool buy = PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY;
       MqlTradeRequest req; MqlTradeResult res;
       ZeroMemory(req); ZeroMemory(res);
-      req.action   = TRADE_ACTION_DEAL;
-      req.symbol   = symbol;
-      req.volume   = NormalizeDouble(lot,2);
-      req.type     = (side=="BUY") ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
-      req.price    = (side=="BUY") ? SymbolInfoDouble(symbol,SYMBOL_ASK)
-                                   : SymbolInfoDouble(symbol,SYMBOL_BID);
-      req.sl       = NormalizeDouble(sl, (int)SymbolInfoInteger(symbol,SYMBOL_DIGITS));
-      req.tp       = NormalizeDouble(tp, (int)SymbolInfoInteger(symbol,SYMBOL_DIGITS));
-      req.deviation= 20;
-      req.magic    = 20260815;
-      req.comment  = "ChronosTrader";
-      if(!OrderSend(req,res))
-         Print("OrderSend failed: ", res.retcode);
-      else
-         Print("Chronos LIVE order: ", side, " ", symbol, " lot=", lot);
+      req.action = TRADE_ACTION_DEAL;  req.position = ticket;  req.symbol = symbol;
+      req.volume = PositionGetDouble(POSITION_VOLUME);
+      req.type = buy ? ORDER_TYPE_SELL : ORDER_TYPE_BUY;
+      req.price = SymbolInfoDouble(symbol, buy ? SYMBOL_BID : SYMBOL_ASK);
+      req.deviation = 50;  req.magic = MAGIC;  req.type_filling = Filling(symbol);
+      if(!OrderSend(req,res)) Print("Chronos: close failed, code ", res.retcode);
      }
   }
+
+//--- report account, positions and finished orders -------------------
+double ClosedSince(datetime from, string &done)
+  {
+   double sum = 0;  done = "";
+   if(!HistorySelect(from, TimeCurrent()+60)) return 0;
+   for(int i=0; i<HistoryDealsTotal(); i++)
+     {
+      ulong d = HistoryDealGetTicket(i);
+      if(HistoryDealGetInteger(d,DEAL_MAGIC)!=MAGIC && HistoryDealGetInteger(d,DEAL_ENTRY)!=DEAL_ENTRY_OUT)
+         continue;
+      double pnl = HistoryDealGetDouble(d,DEAL_PROFIT)+HistoryDealGetDouble(d,DEAL_SWAP)
+                   +HistoryDealGetDouble(d,DEAL_COMMISSION);
+      if(HistoryDealGetInteger(d,DEAL_TYPE)<=DEAL_TYPE_SELL) sum += pnl;
+      if(HistoryDealGetInteger(d,DEAL_ENTRY)!=DEAL_ENTRY_OUT) continue;
+      // the id is in the comment of the deal that opened the position
+      long pos = HistoryDealGetInteger(d,DEAL_POSITION_ID);
+      for(int k=0; k<i; k++)
+        {
+         ulong q = HistoryDealGetTicket(k);
+         if(HistoryDealGetInteger(q,DEAL_POSITION_ID)!=pos) continue;
+         string id = FullId(HistoryDealGetString(q,DEAL_COMMENT));
+         if(id!="") { done += (done==""?"":",")+"\""+id+"\":"+Num(pnl,2); break; }
+        }
+     }
+   return sum;
+  }
+
+void Sync()
+  {
+   string pos = "";
+   for(int i=0; i<PositionsTotal(); i++)
+     {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket==0) continue;
+      string symbol = PositionGetString(POSITION_SYMBOL);
+      string id = FullId(PositionGetString(POSITION_COMMENT));
+      if(id=="") id = "manual-"+IntegerToString((long)ticket);
+      double units = PositionGetDouble(POSITION_VOLUME)*SymbolInfoDouble(symbol,SYMBOL_TRADE_CONTRACT_SIZE);
+      pos += (pos==""?"":",")+"{\"id\":\""+id+"\",\"symbol\":\""+UnmapSymbol(symbol)+
+             "\",\"side\":\""+(PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?"BUY":"SELL")+
+             "\",\"qty\":"+Num(units)+",\"entry\":"+Num(PositionGetDouble(POSITION_PRICE_OPEN))+
+             ",\"sl\":"+Num(PositionGetDouble(POSITION_SL))+",\"tp\":"+Num(PositionGetDouble(POSITION_TP))+
+             ",\"pnl\":"+Num(PositionGetDouble(POSITION_PROFIT),2)+"}";
+     }
+   datetime day = StringToTime(TimeToString(TimeCurrent(),TIME_DATE));
+   MqlDateTime dt; TimeToStruct(day,dt);
+   datetime week = day - ((dt.day_of_week+6)%7)*86400;
+   string done, unused;
+   double weekPnl = ClosedSince(week, done);
+   double dayPnl  = ClosedSince(day, unused);
+   string reply;
+   Http("POST","/mt5/sync","{\"demo\":"+(IsDemo()?"true":"false")+
+        ",\"currency\":\""+AccountInfoString(ACCOUNT_CURRENCY)+"\""+
+        ",\"balance\":"+Num(AccountInfoDouble(ACCOUNT_BALANCE),2)+
+        ",\"equity\":"+Num(AccountInfoDouble(ACCOUNT_EQUITY),2)+
+        ",\"day_pnl\":"+Num(dayPnl,2)+",\"week_pnl\":"+Num(weekPnl,2)+
+        ",\"positions\":["+pos+"],\"done\":{"+done+"}}", reply);
+  }
+
+//--- main loop -------------------------------------------------------
+void OnTimer()
+  {
+   Sync();
+   string body;
+   if(!Http("GET","/mt5/commands","",body)) return;
+   int p = StringFind(body,"[");                     // commands hold no nested objects
+   while(p>=0)
+     {
+      int a = StringFind(body,"{",p);
+      if(a<0) break;
+      int b = StringFind(body,"}",a);
+      if(b<0) break;
+      string o = StringSubstr(body,a,b-a+1);         // exactly one order
+      string action = Field(o,"action");
+      if(action=="OPEN") Open(o);
+      else if(action=="CLOSE") Close(o);
+      p = b+1;
+     }
+  }
+//+------------------------------------------------------------------+

@@ -4,7 +4,10 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>CHRONOS TERMINAL</title>
-<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
+  integrity="sha384-JZigAjwiaZtkUbA44CWkPaT3iBb/mU5pO6QOANp+OqHd4q+1+7MG1kzp2OOP9ZfP"
+  crossorigin="anonymous"></script>
+<link rel="stylesheet" href="/static/desk.css"/>
 <style>
 :root{
   --bg:#05080d; --panel:#080d16; --panel2:#0b1424; --border:#16233c;
@@ -183,13 +186,13 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
       <option value="max">MAX</option>
     </select>
     <label class="toggle" id="autoWrap" style="border:1px solid var(--border2);border-radius:3px;
-      padding:3px 8px"><input type="checkbox" id="autoTrade"/> <b>AUTO-TRADE</b></label>
+      padding:3px 8px"><input type="checkbox" id="autoTrade"/> <b>AUTO-TRADE (PAPER)</b></label>
     <span class="dim" style="font-size:9px">CONF</span>
     <input type="number" id="minConf" style="width:52px" min="0" max="100" step="5"/>
     <span class="dim" style="font-size:9px" title="AUTO trades only place when the FULL council (all engines + Chronos + Gemini + Groq) total confidence is at least this">🎯 AUTO≥</span>
     <input type="number" id="autoMinConf" style="width:52px;border-color:var(--purple)" min="0" max="96" step="5"/>
     <span class="dim" style="font-size:9px">RISK%</span>
-    <input type="number" id="riskPct" style="width:52px" min="0.1" max="5" step="0.1"/>
+    <input type="number" id="riskPct" style="width:52px" min="0.1" max="1" step="0.1"/>
     <span class="gold" style="font-size:9px;font-weight:700">💰 MY CAPITAL</span>
     <input type="number" id="tradeCap" style="width:80px;border-color:var(--gold)"
       min="0" step="100" placeholder="full bal" title="How much money you want to trade with (e.g. 1000). Empty/0 = full balance. All trade sizes are calculated from ONLY this amount."/>
@@ -198,6 +201,10 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
   </div>
 </div>
 <div id="jsay">CHRONOS ▸ booting…</div>
+
+<!-- ============ TRADING DESK (desk.js) ============ -->
+<div id="desknav"></div>
+<div id="desk"><div class="dk"><div id="d-top"></div><div id="d-main" aria-live="off"></div></div><div id="d-trace"></div></div>
 
 <!-- ============ CHART GRID ============ -->
 <div id="gridwrap"><div id="grid"></div></div>
@@ -220,7 +227,7 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
   </div>
 
   <div class="panel">
-    <div class="hd"><span>🎯 FINAL SETUP + ⚡ SIGNAL DECK — click = trade placed</span>
+    <div class="hd"><span>🎯 FINAL SETUP + ⚡ SIGNAL DECK — PREPARE = review, then approve</span>
       <span id="sigCount">--</span></div>
     <div id="finalBox"></div>
     <div id="signals" class="scroll" style="max-height:280px"></div>
@@ -245,11 +252,11 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
     <div id="news" class="feed" style="max-height:130px"></div>
     <div class="hd" style="margin-top:8px"><span>🧪 BACKTEST + SELF-HEAL</span>
       <span><button onclick="runBacktest()" id="btBtn" style="padding:2px 8px;font-size:9.5px">▶ RUN</button>
-      <button onclick="applyWeights()" style="padding:2px 8px;font-size:9.5px" title="tune council weights from all recorded trades">⚡ TUNE</button></span></div>
+      <button onclick="applyWeights()" style="padding:2px 8px;font-size:9.5px" title="use the last backtest's weights if they passed on unseen candles">⚡ TUNE</button></span></div>
     <div id="backtest" class="feed" style="max-height:220px">
       <span class="dim">RUN replays history through all engines (no LLM cost),
       journals every simulated trade, then shows win rate / profit factor per
-      strategy. TUNE applies self-healed council weights from the evidence.</span></div>
+      strategy. TUNE uses the new council weights only if they did better on candles they had not seen.</span></div>
   </div>
 </div>
 
@@ -288,6 +295,8 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
 /* ================= helpers ================= */
 const $=id=>document.getElementById(id);
 const fmt=(x,d)=> x==null?'--':(Math.abs(x)>=1000?Number(x).toLocaleString(undefined,{maximumFractionDigits:2}):Number(x).toPrecision(6).replace(/\.?0+$/,''));
+/* text from feeds, models and brokers is escaped before it goes into the page */
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 async function jget(u){const r=await fetch(u);return r.json();}
 async function jpost(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):null});return r.json();}
 function toast(msg){const d=document.createElement('div');d.className='toastmsg';d.textContent=msg;
@@ -390,6 +399,7 @@ async function refreshPane(p, full){
     p.els.chg.textContent=(chg>=0?'+':'')+chg.toFixed(2)+'%';
     p.els.chg.className='chg '+(chg>=0?'up':'down');
     p.els.src.textContent=d.source;
+    p.els.src.className='src'+(d.source==='SIMULATED'?' down':'');
     lastPx[p.sym+p.tf]=last;
     drawTrades(p);
     /* market open badge + verdict */
@@ -482,7 +492,7 @@ async function refreshStatus(){
     /* chronos says */
     let say=[];
     if(s.chronos.bootstrapping)say.push('Training my brain on history…');
-    if(s.signals_waiting)say.push(`${s.signals_waiting} setup(s) armed — one click places the trade.`);
+    if(s.signals_waiting)say.push(`${s.signals_waiting} setup(s) ready to review.`);
     if(s.open_positions.length)say.push(`Managing ${s.open_positions.length} live position(s) (${pnl>=0?'+':''}${pnl.toFixed(2)}).`);
     if(!say.length)say.push(`Scanning ${openM} open markets on ${s.interval} for the next setup…`);
     $('jsay').textContent='CHRONOS ▸ '+say.join(' ');
@@ -506,13 +516,13 @@ function renderSignals(sig,s){
         <span style="font-size:10px;color:var(--dim2)"> conf ${Math.round(fs.confidence)}% · score ${fs.score>0?'+':''}${Math.round(fs.score)}</span>
         <span style="float:right">
         <button style="padding:2px 7px" onclick="openViewer('${fs.symbol}')">📈 CHART</button>
-        ${fs.grade==='READY'?`<button class="primary" onclick="placeTrade('${fs.symbol}')">▶ PLACE</button>`:''}
+        ${fs.grade==='READY'?`<button class="primary" onclick="placeTrade('${fs.symbol}')">▶ PREPARE</button>`:''}
         </span>
       </div>
       <div class="lvl">ENTRY <b>${fmt(fs.entry)}</b> · TP <b class="up">${fmt(fs.tp)}</b> ·
         SL <b class="down">${fmt(fs.sl)}</b> · R:R <b>${fs.rr??'--'}</b>
-        <span class="dim"> ${fs.tp_source||''}</span></div>
-      ${(fs.reasons||[]).slice(0,3).map(r=>`<div class="why">▸ ${r}</div>`).join('')}
+        <span class="dim"> ${esc(fs.tp_source)}</span></div>
+      ${(fs.reasons||[]).slice(0,3).map(r=>`<div class="why">▸ ${esc(r)}</div>`).join('')}
     </div>`:'<span class="dim">no final setup yet — scanning…</span>';
   $('signals').innerHTML=sig.signals.map(x=>{
     const secs=Math.max(0,Math.round(x.expires-Date.now()/1000));
@@ -523,19 +533,19 @@ function renderSignals(sig,s){
         <span style="font-size:9.5px;color:var(--dim2)"> conf ${Math.round(x.confidence)}% ${stat}</span>
         <span style="float:right">
         <button style="padding:2px 6px;font-size:9px" onclick="openViewer('${x.symbol}')">📈</button>
-        ${x.status==='waiting'?`<button class="primary" style="padding:2px 8px" onclick="placeTrade('${x.symbol}')">▶ PLACE</button>`:''}
+        ${x.status==='waiting'?`<button class="primary" style="padding:2px 8px" onclick="placeTrade('${x.symbol}')">▶ PREPARE</button>`:''}
         </span>
       </div>
       <div class="lvl">E <b>${fmt(x.entry)}</b> · TP <b class="up">${fmt(x.tp)}</b> · SL <b class="down">${fmt(x.sl)}</b> · R:R ${x.rr??'--'}</div>
-      ${(x.reasons||[]).slice(0,2).map(r=>`<div class="why">▸ ${r.slice(0,85)}</div>`).join('')}
+      ${(x.reasons||[]).slice(0,2).map(r=>`<div class="why">▸ ${esc(r.slice(0,85))}</div>`).join('')}
     </div>`;}).join('')||'<span class="dim">hunting for setups in open markets…</span>';
 }
 
 async function placeTrade(sym){
+  /* prepares an order ticket; it trades only after you approve that ticket */
   const r=await jpost('/api/place/'+encodeURIComponent(sym));
-  if(r.ok){toast(`⚡ TRADE PLACED: ${sym} @ ${fmt(r.entry)} TP ${fmt(r.tp)} SL ${fmt(r.sl)}`);}
-  else toast('❌ '+(r.error||'could not place'));
-  refreshStatus();
+  if(r.ok&&r.ticket)desk.ticket(r.ticket.id);
+  else toast('❌ '+(r.error||'could not prepare the order'));
 }
 
 function renderPositions(s){
@@ -551,18 +561,19 @@ function renderPositions(s){
       <span class="dim" style="font-size:9.5px">TP ${fmt(p.tp)} · SL ${fmt(p.sl)}${p.be_moved?' 🛡BE':''} · qty ${fmt(p.qty)}</span>
     </div>`).join('')||'<span class="dim">flat — no exposure</span>';
 }
-async function closePos(id){await jpost('/api/close/'+id);toast('position closed');refreshStatus();}
+async function closePos(id){const r=await jpost('/api/close/'+encodeURIComponent(id));
+  toast(r.closed?'position closed':'❌ could not close: it may already be closed');refreshStatus();}
 
 function renderJournal(jrn){
   const st=jrn.stats;
   $('jrnStats').textContent=st.total?`${st.total} · ${st.wins}W/${st.losses}L (${st.win_rate}%) · ${st.total_pnl>=0?'+':''}${st.total_pnl}`:'none yet';
   $('journal').innerHTML=jrn.journal.slice(0,25).map(t=>`
-    <div class="jrow" title="${t.close_explanation}">
+    <div class="jrow" title="${esc(t.close_explanation)}">
       ${t.outcome==='WIN'?'✅':'❌'} <b>${t.symbol}</b> ${t.side}
       <span class="${t.pnl>=0?'up':'down'}">${t.pnl>=0?'+':''}${t.pnl}</span>
       <span class="dim">(${t.r_multiple!=null?t.r_multiple+'R':'--'})</span>
-      <span style="float:right" class="dim">${t.close_reason} · ${t.held_human}</span><br>
-      <span class="dim" style="font-size:9px">in ${fmt(t.entry_price)} → out ${fmt(t.exit_price)} · TP ${fmt(t.tp)} · SL ${fmt(t.initial_sl)} · ${t.placed_by}</span>
+      <span style="float:right" class="dim">${esc(t.close_reason)} · ${esc(t.held_human)}</span><br>
+      <span class="dim" style="font-size:9px">in ${fmt(t.entry_price)} → out ${fmt(t.exit_price)} · TP ${fmt(t.tp)} · SL ${fmt(t.initial_sl)} · ${esc(t.placed_by)}</span>
     </div>`).join('')||'<span class="dim">closed trades appear here with entry, TP, SL, exit and WHY they closed</span>';
 }
 
@@ -571,11 +582,11 @@ function renderActivity(act){
   $('actCount').textContent=`${c.price_ticks}t · ${c.council_runs}s · ${c.llm_calls}ai`;
   $('activity').innerHTML=act.activity.slice(0,40).map(a=>{
     const ts=new Date(a.ts*1000).toLocaleTimeString();
-    return `<div class="f-${a.kind}">[${ts}] ${a.kind.toUpperCase()} ▸ ${a.msg}</div>`;}).join('');
+    return `<div class="f-${a.kind}">[${ts}] ${esc(a.kind.toUpperCase())} ▸ ${esc(a.msg)}</div>`;}).join('');
   const mk=Object.entries(act.markets||{});
   $('sesCount').textContent=mk.filter(([s,m])=>m.open).length+' open';
   $('sessions').innerHTML=mk.map(([sym,m])=>
-    `<div>${m.open?'🟢':'🔴'} <b>${sym}</b> <span class="dim">${m.venue||''} · ${m.session||''}</span></div>`).join('');
+    `<div>${m.open?'🟢':'🔴'} <b>${sym}</b> <span class="dim">${esc(m.venue)} · ${esc(m.session)}</span></div>`).join('');
 }
 
 async function refreshNews(){
@@ -584,7 +595,7 @@ async function refreshNews(){
     $('newsCount').textContent=d.headlines.length+' · '+d.sources_ok.length+' src';
     $('news').innerHTML=d.headlines.slice(0,18).map(h=>{
       const dot=h.sentiment>0.05?'🟢':h.sentiment<-0.05?'🔴':'⚪';
-      return `<div class="newsrow">${dot} ${h.title.slice(0,95)} <span class="dim">— ${h.source}</span></div>`;
+      return `<div class="newsrow">${dot} ${esc(h.title.slice(0,95))} <span class="dim">— ${esc(h.source)}</span></div>`;
     }).join('')||diagNews(d);
   }catch(e){}
 }
@@ -593,7 +604,7 @@ function diagNews(d){
   if(d.feedparser_installed===false)
     h+='<div class="down">▸ feedparser NOT installed — run: pip install feedparser (then restart)</div>';
   const errs=Object.entries(d.source_errors||{}).slice(0,6);
-  if(errs.length){for(const [s,e] of errs)h+=`<div class="dim">▸ ${s}: ${e}</div>`;}
+  if(errs.length){for(const [s,e] of errs)h+=`<div class="dim">▸ ${esc(s)}: ${esc(e)}</div>`;}
   else if(d.feedparser_installed!==false)
     h+='<div class="dim">▸ all sources timed out — check internet/firewall/VPN; retries every 4 min</div>';
   return h;
@@ -611,7 +622,7 @@ async function askCouncil(){
     let bars='';
     for(const k of Object.keys(names)){
       const m=a.members[k]; if(!m)continue;
-      if(m.score==null){bars+=`<div class="votebar"><span class="nm">${names[k]}</span><span class="dim" style="font-size:9px">no vote ${(m.detail&&m.detail.error||'').slice(0,30)}</span></div>`;continue;}
+      if(m.score==null){bars+=`<div class="votebar"><span class="nm">${names[k]}</span><span class="dim" style="font-size:9px">no vote ${esc((m.detail&&m.detail.error||'').slice(0,30))}</span></div>`;continue;}
       const sc=m.score,w=Math.abs(sc)/2,left=sc>=0?50:50-w,col=sc>=0?'var(--green)':'var(--red)';
       bars+=`<div class="votebar"><span class="nm">${names[k]}</span>
         <span class="bar"><span class="fill" style="left:${left}%;width:${w}%;background:${col}"></span><span class="mid"></span></span>
@@ -620,14 +631,14 @@ async function askCouncil(){
     let extra='';
     for(const k of ['gemini','groq']){
       const det=(a.members[k]||{}).detail||{};
-      if(det.reason)extra+=`<div class="why" style="font-size:9.5px;color:var(--dim2)">▸ ${k.toUpperCase()}: ${det.reason.slice(0,120)}</div>`;
+      if(det.reason)extra+=`<div class="why" style="font-size:9.5px;color:var(--dim2)">▸ ${k.toUpperCase()}: ${esc(det.reason.slice(0,120))}</div>`;
     }
     const pats=((a.members.patterns||{}).detail||{}).found||[];
-    if(pats.length)extra+=`<div class="why" style="font-size:9.5px">PATTERNS ▸ ${pats.slice(0,5).map(p=>(p.score>0?'▲':p.score<0?'▼':'▶')+p.name).join(' · ')}</div>`;
+    if(pats.length)extra+=`<div class="why" style="font-size:9.5px">PATTERNS ▸ ${pats.slice(0,5).map(p=>(p.score>0?'▲':p.score<0?'▼':'▶')+esc(p.name)).join(' · ')}</div>`;
     if(a.abcd)extra+=`<div class="why" style="font-size:9.5px">ABCD ▸ ${a.abcd.direction} D=(B×C)÷A=<b class="gold">${fmt(a.abcd.D)}</b></div>`;
     const htf=v.htf||{};
     if(htf.bias)extra+=`<div class="why" style="font-size:9.5px">HTF ${htf.tf} ▸ ${htf.aligned?'<b class="up">CONFIRMS ✓</b>':'<b class="down">against ✗ (confidence cut)</b>'} strength ${htf.strength}</div>`;
-    if(v.regime)extra+=`<div class="why" style="font-size:9.5px">REGIME ▸ <b class="gold">${v.regime.name}</b> — ${v.regime.why} · TP ${v.regime.tp_r}R · partial @${v.regime.partial_at_r}R · size ×${v.regime.size_mult}</div>`;
+    if(v.regime)extra+=`<div class="why" style="font-size:9.5px">REGIME ▸ <b class="gold">${v.regime.name}</b> — ${esc(v.regime.why)} · TP ${v.regime.tp_r}R · partial @${v.regime.partial_at_r}R · size ×${v.regime.size_mult}</div>`;
     const p=a.plan;
     $('council').innerHTML=`
       <div style="font-size:15px;font-weight:800" class="${v.direction==='UP'?'up':'down'}">
@@ -688,6 +699,7 @@ function renderMarketWatch(){
           style="accent-color:var(--gold)"/>
         <span class="sym" onclick="openViewer('${a.symbol}')" style="cursor:pointer">${a.symbol}</span>
         <span class="typ">${open?'':'⛔'}${a.type}</span>
+        ${m&&m.simulated?'<span class="badge closed" title="made-up prices: no feed is reachable">SIM</span>':''}
         ${an?`<span class="badge ${an.dir==='UP'?'buy':'sell'}">${an.dir} ${Math.round(an.conf)}</span>`:''}
         <span class="px" id="mw-${a.symbol}">${px}</span>
         <span class="chg ${chg>=0?'up':'down'}">${chg>=0?'+':''}${(chg||0).toFixed(2)}%</span>
@@ -821,7 +833,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeViewer();});
 let btPoll=null;
 async function runBacktest(){
   $('btBtn').textContent='RUNNING…';$('btBtn').disabled=true;
-  await jpost('/api/backtest',{apply_weights:true});
+  const st=await jpost('/api/backtest',{});
+  if(st.error){toast('❌ '+st.error);$('btBtn').textContent='▶ RUN';$('btBtn').disabled=false;return;}
   toast('🧪 backtest started — replaying history through all engines');
   clearInterval(btPoll);
   btPoll=setInterval(async()=>{
@@ -832,14 +845,14 @@ async function runBacktest(){
   },3000);
 }
 function renderBacktest(s){
-  if(s.error){$('backtest').innerHTML=`<span class="down">error: ${s.error}</span>`;return;}
+  if(s.error){$('backtest').innerHTML=`<span class="down">error: ${esc(s.error)}</span>`;return;}
   let html=`<div><b class="gold">RUN ${s.run_id}</b> · ${s.interval} · ${s.trades} trades ·
     <b class="${s.win_rate>=50?'up':'down'}">${s.win_rate}% WR</b> ·
     PnL <b class="${s.total_pnl>=0?'up':'down'}">${s.total_pnl>=0?'+':''}${s.total_pnl}</b> ·
     PF ${s.profit_factor??'--'} · expect ${s.expectancy??'--'}/trade</div>`;
   if(s.tuning_notes&&s.tuning_notes.length){
-    html+=`<div class="dim" style="margin-top:4px">SELF-HEAL:</div>`;
-    for(const n of s.tuning_notes)html+=`<div class="f-chronos">▸ ${n}</div>`;
+    html+=`<div class="dim" style="margin-top:4px">SUGGESTED WEIGHTS, ${s.weights_applied?'in use':'not in use'}${s.weight_evidence?': '+esc(s.weight_evidence.why):''}</div>`;
+    for(const n of s.tuning_notes)html+=`<div class="f-chronos">▸ ${esc(n)}</div>`;
   }
   html+=`<div class="dim" style="margin-top:4px">loading member scoreboard…</div>`;
   $('backtest').innerHTML=html;
@@ -863,11 +876,9 @@ async function loadScoreboard(){
 }
 async function applyWeights(){
   const d=await jpost('/api/apply_tuned_weights');
-  toast('⚡ council weights self-healed from evidence');
-  let html=`<div class="gold">WEIGHTS TUNED:</div>`;
-  for(const n of (d.notes||[]))html+=`<div class="f-chronos">▸ ${n}</div>`;
-  if(!(d.notes||[]).length)html+=`<div class="dim">not enough samples yet (need 10+ per member) — run a backtest first</div>`;
-  $('backtest').innerHTML=html;
+  toast(d.ok?'⚡ council weights updated from the last backtest':'❌ '+d.error);
+  $('backtest').innerHTML=d.ok?`<div class="gold">WEIGHTS TUNED:</div>`+
+    (d.notes||[]).map(n=>`<div class="f-chronos">▸ ${esc(n)}</div>`).join(''):`<div class="dim">${esc(d.error)}</div>`;
 }
 
 /* ================= vault ================= */
@@ -878,7 +889,7 @@ async function openVault(){
   $('vaultGrid').innerHTML=Object.entries(bySec).map(([sec,fs])=>`
     <div><div style="color:var(--cyan);font-size:10px;letter-spacing:2px;margin-bottom:6px">${sec.toUpperCase()}</div>
     ${fs.map(f=>`<div class="vfield"><label>${f.label} ${f.set?'<span class="up">●</span>':'<span class="dim">○</span>'}</label>
-      <input data-key="${f.key}" type="${f.secret?'password':'text'}" value="${f.value||''}" placeholder="not set"/>
+      <input data-key="${f.key}" type="${f.secret?'password':'text'}" value="${esc(f.value)}" placeholder="not set"/>
       ${f.help?`<div class="hint">${f.help}</div>`:''}</div>`).join('')}</div>`).join('');
   $('modal').classList.add('on');
 }
@@ -888,7 +899,8 @@ async function saveVault(){
   document.querySelectorAll('#vaultGrid input').forEach(i=>{
     if(i.value&&!i.value.includes('•'))updates[i.dataset.key]=i.value;});
   const r=await jpost('/api/vault',updates);
-  toast(`🔐 saved ${r.saved} credential(s) to .env`);
+  if(r.error||r.detail){toast('❌ '+(r.error||'not saved: check the values'));return;}
+  toast(`🔐 saved ${r.saved} setting(s) to .env`);
   closeVault();
 }
 
@@ -911,17 +923,21 @@ function setPollRates(mode){
   pollTimers.push(setInterval(()=>panes.forEach(p=>refreshPane(p,false)),r.panes));
   pollTimers.push(setInterval(refreshNews,r.news));
 }
-$('autoTrade').onchange=()=>{jpost('/api/settings',{auto_trade:$('autoTrade').checked});
-  toast($('autoTrade').checked?'🤖 AUTO-TRADE ON — bot will keep placing buy/sell trades with TP/SL':'AUTO-TRADE off — signals wait for your click');};
-$('minConf').onchange=()=>jpost('/api/settings',{min_confidence:+$('minConf').value});
-$('autoMinConf').onchange=()=>{jpost('/api/settings',{auto_min_conf:+$('autoMinConf').value});
-  toast('🎯 AUTO accuracy gate → '+$('autoMinConf').value+'% (full council must agree)');};
-$('riskPct').onchange=()=>jpost('/api/settings',{risk_pct:+$('riskPct').value});
-async function setCapital(){
+async function setting(body,msg){
+  const r=await jpost('/api/settings',body);
+  const bad=r.error||(r.detail&&r.detail.map(d=>d.msg).join('; '));
+  toast(bad?'❌ '+bad:msg);
+  document.activeElement.blur();refreshStatus();
+}
+$('autoTrade').onchange=()=>setting({auto_trade:$('autoTrade').checked},
+  $('autoTrade').checked?'🤖 AUTO-TRADE ON: confirmed setups that pass every risk rule are traded on PAPER only'
+    :'AUTO-TRADE off: every order waits for your approval');
+$('minConf').onchange=()=>setting({min_confidence:+$('minConf').value},'signal threshold saved');
+$('autoMinConf').onchange=()=>setting({auto_min_conf:+$('autoMinConf').value},'auto threshold saved');
+$('riskPct').onchange=()=>setting({risk_pct:+$('riskPct').value},'risk per trade saved');
+function setCapital(){
   const v=parseFloat($('tradeCap').value)||0;
-  await jpost('/api/settings',{trade_capital:v});
-  toast(v>0?`💰 Trading capital set: ${v.toLocaleString()} — every trade is sized from ONLY this amount`:'💰 Trading with FULL balance');
-  refreshStatus();
+  return setting({trade_capital:v},v>0?`💰 every trade is sized from ${v.toLocaleString()}`:'💰 trading with the full balance');
 }
 $('tradeCap').addEventListener('keydown',e=>{if(e.key==='Enter')setCapital();});
 
@@ -944,5 +960,6 @@ $('tradeCap').addEventListener('keydown',e=>{if(e.key==='Enter')setCapital();});
   catch(e){setPollRates('eco');}
 })();
 </script>
+<script src="/static/desk.js"></script>
 </body>
 </html>

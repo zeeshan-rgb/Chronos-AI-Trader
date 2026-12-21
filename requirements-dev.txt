@@ -1,0 +1,1 @@
+httpx   # FastAPI test client (tests only)

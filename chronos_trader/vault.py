@@ -11,11 +11,14 @@ SECURITY NOTES
   MT5 / a real exchange with API keys (which never reveal your password).
 - Exchange API keys should be created WITHOUT withdrawal permission.
 """
-from pathlib import Path
+import os
+import threading
 
 from . import config
 
-ENV_PATH = config.ROOT / ".env"
+ENV_PATH = config.ENV_FILE
+MASK = "\u2022"
+_lock = threading.Lock()
 
 # field key -> (section, label, secret?, help)
 FIELDS = {
@@ -25,9 +28,9 @@ FIELDS = {
     "GROQ_API_KEY":    ("AI Models", "Groq API key", True, "console.groq.com/keys"),
     # MT5
     "MT5_LOGIN":       ("MetaTrader 5", "MT5 account login (number)", False,
-                        "used by the MT5 EA bridge on YOUR machine"),
+                        "not needed: you log in inside MT5 itself"),
     "MT5_PASSWORD":    ("MetaTrader 5", "MT5 password", True,
-                        "stays in .env on your machine; used only by local MT5 terminal"),
+                        "not needed: leave empty and log in inside MT5 itself"),
     "MT5_SERVER":      ("MetaTrader 5", "MT5 broker server", False,
                         "e.g. Exness-MT5Trial / ICMarketsSC-Demo"),
     # Exchanges (real execution routes)
@@ -37,9 +40,9 @@ FIELDS = {
     "BYBIT_API_KEY":      ("Bybit", "Bybit API key", True, ""),
     "BYBIT_API_SECRET":   ("Bybit", "Bybit API secret", True, ""),
     # TradingView bridge
-    "TV_WEBHOOK_SECRET": ("TradingView", "Webhook secret (optional)", True,
-                          "protects /webhook/tradingview; TradingView has no "
-                          "official order API - use alerts/webhooks or MT5"),
+    "TV_WEBHOOK_SECRET": ("TradingView", "Webhook secret (16+ characters)", True,
+                          "the webhook stays off without it; alerts create "
+                          "candidates and never place orders"),
     # Your own trained Qwen order-book brain (served locally via Ollama)
     "TRADING_BRAIN_URL":   ("Qwen Brain", "Ollama URL", False,
                             "e.g. http://localhost:11434 after 'ollama create micro-chronos'"),
@@ -49,7 +52,8 @@ FIELDS = {
     "PAPER_START_BALANCE":     ("Bot", "Paper starting balance", False, ""),
     "RISK_PER_TRADE_PCT":      ("Bot", "Risk per trade %", False, ""),
     "MIN_CONFIDENCE_TO_TRADE": ("Bot", "Min confidence %", False, ""),
-    "AUTO_TRADE":              ("Bot", "Auto-trade (true/false)", False, ""),
+    "AUTO_TRADE":              ("Bot", "Auto-trade on PAPER (true/false)", False,
+                                "used at the next start"),
 }
 
 
@@ -66,33 +70,55 @@ def read_env():
     return out
 
 
+def _check(key, value):
+    if key in FIELDS and len(value) > 500 or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        # a line break in a value would add settings of its own to .env
+        raise ValueError(f"{key}: line breaks and control characters are not allowed")
+    if value and key in ("RISK_PER_TRADE_PCT", "MIN_CONFIDENCE_TO_TRADE",
+                         "PAPER_START_BALANCE"):
+        lo, hi = {"RISK_PER_TRADE_PCT": (0.01, 5), "MIN_CONFIDENCE_TO_TRADE": (0, 96),
+                  "PAPER_START_BALANCE": (1, 1e9)}[key]
+        try:
+            ok = lo <= float(value) <= hi
+        except ValueError:
+            ok = False
+        if not ok:
+            raise ValueError(f"{key}: must be a number from {lo:g} to {hi:g}")
+    if key == "AUTO_TRADE" and value.lower() not in ("", "true", "false"):
+        raise ValueError("AUTO_TRADE: must be true or false")
+    if key == "TRADING_BRAIN_URL" and value and not value.startswith(("http://", "https://")):
+        raise ValueError("TRADING_BRAIN_URL: must start with http:// or https://")
+
+
 def write_env(updates: dict):
     """Merge updates into .env, preserving comments/unknown keys."""
-    lines = ENV_PATH.read_text(encoding="utf-8").splitlines() if ENV_PATH.exists() else []
-    seen = set()
-    new_lines = []
-    for line in lines:
-        stripped = line.strip()
-        if stripped and not stripped.startswith("#") and "=" in stripped:
+    updates = {k: str(v) for k, v in updates.items()}
+    for k, v in updates.items():
+        _check(k, v)
+    with _lock:
+        lines = ENV_PATH.read_text(encoding="utf-8").splitlines() if ENV_PATH.exists() else []
+        seen, new_lines = set(), []
+        for line in lines:
+            stripped = line.strip()
             k = stripped.partition("=")[0].strip()
-            if k in updates:
-                new_lines.append(f"{k}={updates[k]}")
-                seen.add(k)
+            if stripped and not stripped.startswith("#") and "=" in stripped and k in updates:
+                if k not in seen:
+                    new_lines.append(f"{k}={updates[k]}")
+                    seen.add(k)
                 continue
-        new_lines.append(line)
-    for k, v in updates.items():
-        if k not in seen:
-            new_lines.append(f"{k}={v}")
-    ENV_PATH.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+            new_lines.append(line)
+        new_lines += [f"{k}={v}" for k, v in updates.items() if k not in seen]
+        tmp = ENV_PATH.with_name(ENV_PATH.name + ".tmp")
+        tmp.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+        tmp.replace(ENV_PATH)
     # apply into the running process too
-    import os
     for k, v in updates.items():
-        os.environ[k] = str(v)
+        os.environ[k] = v
+    for k in ("GEMINI_API_KEY", "GROQ_API_KEY"):
+        if k in updates:
+            setattr(config, k, updates[k])
 
 
 def masked(value: str):
-    if not value:
-        return ""
-    if len(value) <= 6:
-        return "•" * len(value)
-    return value[:3] + "•" * (len(value) - 6) + value[-3:]
+    """Only shows THAT a value is set, never part of it."""
+    return MASK * 12 if value else ""

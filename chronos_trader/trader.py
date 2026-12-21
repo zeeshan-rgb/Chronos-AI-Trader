@@ -1,15 +1,13 @@
 """
-Execution engine.
+Trading engine: live prices, the AI council, signals and the paper broker.
 
-- Scans the whole watchlist continuously (live tracking of all markets).
-- When the AI council's confidence >= threshold, auto-places a trade with
-  auto TP / SL (ATR based), breakeven move at +1R and ATR trailing stop.
-- Paper broker executes against live prices; every closed trade is fed
-  back into Chronos's brain (online self-training).
-- Emits a command queue for external executors:
-    * TradingView alert/webhook bridge
-    * MT5 Expert Advisor bridge (polls /mt5/commands)
-  so the same signals can drive real accounts when you connect them.
+- Tracks the watchlist and manages open paper positions (core/exits.py holds
+  the rules, shared with the backtest and the Time Machine).
+- A council setup becomes a signal. Placing it goes through the one order
+  gateway (core/gateway.py): fresh data, size, risk check, your approval.
+- Auto trading is off by default and can only ever place PAPER trades.
+- The model that votes does not learn from single trades; see
+  core/intelligence.py.
 """
 import copy
 import json
@@ -19,9 +17,19 @@ import time
 import uuid
 
 from . import config, feeds, council, chronos_brain, news, market_hours
+from .core import exits, marketdata
+from .core.instruments import asset_of, spec_for
+from .core.pipeline import Pipeline
 
 STATE_PATH = config.DATA_DIR / "trader_state.json"
 JOURNAL_PATH = config.DATA_DIR / "trade_journal.json"
+
+
+def _write_json(path, data):
+    """Write beside the file, then swap: a crash never leaves half a file."""
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    tmp.replace(path)
 
 
 def _hf_status():
@@ -39,49 +47,61 @@ class PaperBroker:
         self.positions = {}      # id -> position dict
         self.history = []        # closed trades
 
-    def open(self, symbol, side, qty, entry, tp, sl, meta):
+    def open(self, symbol, side, qty, entry, tp, sl, meta, fx=1.0, fees=0.0, plan=None):
+        """fx turns the quote currency into account currency; fees are in
+        account currency. `entry` is the filled price, costs included."""
         pid = uuid.uuid4().hex[:10]
         self.positions[pid] = {
             "id": pid, "symbol": symbol, "side": side, "qty": qty,
-            "entry": entry, "tp": tp, "sl": sl, "initial_sl": sl,
+            "initial_qty": qty, "entry": entry, "tp": tp, "sl": sl, "initial_sl": sl,
             "opened": time.time(), "meta": meta, "be_moved": False,
-            "pnl": 0.0,
+            "pnl": 0.0, "fx": fx, "fees": fees, "plan": plan or {},
         }
         return pid
 
-    def mark(self, symbol, price):
-        for p in self.positions.values():
-            if p["symbol"] != symbol:
-                continue
-            d = 1 if p["side"] == "BUY" else -1
-            p["pnl"] = (price - p["entry"]) * d * p["qty"]
+    @staticmethod
+    def _gain(p, price, qty):
+        d = 1 if p["side"] == "BUY" else -1
+        return (price - p["entry"]) * d * qty * p.get("fx", 1.0)
+
+    def refresh(self):
         self.equity = self.balance + sum(p["pnl"] for p in self.positions.values())
 
-    def close(self, pid, price, reason):
+    def mark(self, symbol, price):
+        """Open result: this price, plus what was banked, minus fees so far."""
+        for p in self.positions.values():
+            if p["symbol"] == symbol:
+                p["pnl"] = (self._gain(p, price, p["qty"]) + p.get("banked_pnl", 0.0)
+                            - p.get("fees", 0.0))
+                p["last"] = price
+        self.refresh()
+
+    def close(self, pid, price, reason, fee=0.0):
         p = self.positions.pop(pid, None)
         if not p:
             return None
-        d = 1 if p["side"] == "BUY" else -1
-        pnl = (price - p["entry"]) * d * p["qty"]
-        pnl += p.get("banked_pnl", 0.0)          # include partial-TP profits
+        p["fees"] = p.get("fees", 0.0) + fee
+        pnl = self._gain(p, price, p["qty"]) + p.get("banked_pnl", 0.0) - p["fees"]
         self.balance += pnl
+        risk = abs(p["entry"] - p["initial_sl"]) * p.get("initial_qty", p["qty"]) \
+            * p.get("fx", 1.0)
         p.update({"exit": price, "pnl": round(pnl, 4), "closed": time.time(),
-                  "reason": reason})
+                  "reason": reason, "r_multiple": round(pnl / risk, 3) if risk else None})
         self.history.append(p)
         self.history = self.history[-300:]
+        self.refresh()
         return p
 
-    def partial_close(self, pid, price, fraction):
+    def partial_close(self, pid, price, fraction, fee=0.0):
         """Bank `fraction` of the position at `price`. Returns banked pnl."""
         p = self.positions.get(pid)
         if not p or fraction <= 0 or fraction >= 1:
             return 0.0
-        d = 1 if p["side"] == "BUY" else -1
         qty_out = p["qty"] * fraction
-        realized = (price - p["entry"]) * d * qty_out
+        realized = self._gain(p, price, qty_out)
         p["qty"] -= qty_out
         p["banked_pnl"] = p.get("banked_pnl", 0.0) + realized
-        p["partial_done"] = True
+        p["fees"] = p.get("fees", 0.0) + fee
         return realized
 
 
@@ -103,7 +123,6 @@ class TradingEngine:
         self.running = False
         self.scan_idx = 0
         self.chronos_bootstrapping = False
-        self.pending_predictions = []    # live-learning: predictions awaiting resolution
         self.live_lessons = 0
         self.activity = []               # live "what am I doing right now" feed
         self.counters = {"price_ticks": 0, "council_runs": 0, "news_refreshes": 0,
@@ -121,7 +140,11 @@ class TradingEngine:
         self.pending_orders = {}         # symbol -> pullback limit order dict
         self.loss_streak = 0             # consecutive losses (risk throttle)
         self.day_pnl = 0.0               # realized PnL today
+        self.week_pnl = 0.0              # realized PnL this week
         self.day_stamp = time.strftime("%Y-%m-%d")
+        self.week_stamp = time.strftime("%G-W%V")
+        self.save_error = ""             # shown in the dashboard when saving fails
+        self.pipeline = Pipeline(self)
         self._load()
 
     SELECTION_PATH = config.DATA_DIR / "selection.json"
@@ -145,8 +168,7 @@ class TradingEngine:
                     sig["status"] = "expired"
             self.final_setup = None
         try:
-            self.SELECTION_PATH.write_text(
-                json.dumps({"selected": sorted(sel)}), encoding="utf-8")
+            _write_json(self.SELECTION_PATH, {"selected": sorted(sel)})
         except Exception:
             pass
         if sel:
@@ -196,27 +218,72 @@ class TradingEngine:
         print(f"[chronos-trader] {msg}", flush=True)
 
     def _load(self):
-        try:
-            d = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        for path in (STATE_PATH, JOURNAL_PATH):
+            if not path.exists():
+                continue
+            try:
+                d = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as e:
+                # keep the damaged file for repair instead of overwriting it
+                keep = path.with_suffix(f".damaged-{int(time.time())}.json")
+                path.replace(keep)
+                self.log(f"{path.name} could not be read ({type(e).__name__}); "
+                         f"kept as {keep.name}")
+                continue
+            if path == JOURNAL_PATH:
+                self.journal = d
+                continue
             self.broker.balance = d.get("balance", self.broker.balance)
             self.broker.history = d.get("history", [])
-        except Exception:
-            pass
-        try:
-            self.journal = json.loads(JOURNAL_PATH.read_text(encoding="utf-8"))
-        except Exception:
-            self.journal = []
+            self.loss_streak = d.get("loss_streak", 0)
+            self.symbol_cooldown = d.get("cooldown", {})
+            self.day_stamp = d.get("day_stamp", self.day_stamp)
+            self.day_pnl = d.get("day_pnl", 0.0)
+            self.week_stamp = d.get("week_stamp", self.week_stamp)
+            self.week_pnl = d.get("week_pnl", 0.0)
+        self.broker.positions = self.pipeline.store.load_positions()
+        self.broker.refresh()
+        self.roll_day()
+        for k, v in (self.pipeline.store.kv_get("settings") or {}).items():
+            if k in ("min_conf", "risk_pct", "trade_capital", "auto_min_conf"):
+                setattr(self, k, v)
+        if self.broker.positions:
+            self.log(f"{len(self.broker.positions)} open paper position(s) restored")
 
     def save(self):
-        try:
-            STATE_PATH.write_text(json.dumps({
-                "balance": self.broker.balance,
-                "history": self.broker.history[-200:],
-            }, indent=1), encoding="utf-8")
-            JOURNAL_PATH.write_text(json.dumps(self.journal[-500:], indent=1),
-                                    encoding="utf-8")
-        except Exception:
-            pass
+        with self.lock:
+            try:
+                self.pipeline.store.save_positions(self.broker.positions)
+                _write_json(STATE_PATH, {
+                    "balance": self.broker.balance,
+                    "history": self.broker.history[-200:],
+                    "loss_streak": self.loss_streak, "cooldown": self.symbol_cooldown,
+                    "day_stamp": self.day_stamp, "day_pnl": self.day_pnl,
+                    "week_stamp": self.week_stamp, "week_pnl": self.week_pnl})
+                _write_json(JOURNAL_PATH, self.journal[-500:])
+                self.save_error = ""
+            except Exception as e:
+                self.save_error = f"{type(e).__name__}: {e}"
+                self.log(f"SAVING FAILED: {self.save_error}")
+
+    def roll_day(self):
+        """New day or week: the loss counters start again."""
+        with self.lock:
+            today, week = time.strftime("%Y-%m-%d"), time.strftime("%G-W%V")
+            if today != self.day_stamp:
+                self.day_stamp, self.day_pnl = today, 0.0
+            if week != self.week_stamp:
+                self.week_stamp, self.week_pnl = week, 0.0
+
+    def update_settings(self, **kw):
+        """Checked settings. Kept in the database, not in .env."""
+        with self.lock:
+            for k, v in kw.items():
+                setattr(self, k, v)
+            self.pipeline.store.kv_set("settings", {
+                k: getattr(self, k) for k in
+                ("min_conf", "risk_pct", "trade_capital", "auto_min_conf")})
+        self.pipeline.store.event("system", "settings", "changed by user", kw)
 
     # -------------------------------------------------------------- #
     def start(self):
@@ -227,7 +294,7 @@ class TradingEngine:
         threading.Thread(target=self._price_loop, daemon=True).start()
         threading.Thread(target=self._council_loop, daemon=True).start()
         threading.Thread(target=self._news_loop, daemon=True).start()
-        threading.Thread(target=self._live_learn_loop, daemon=True).start()
+        self.pipeline.start()
         # HF models (FinBERT sentiment + Chronos-Bolt forecaster) load in the
         # background if installed; the bot runs fine without them
         try:
@@ -257,6 +324,11 @@ class TradingEngine:
         self.log("Chronos AUTO-TRAIN: bootstrapping on historical candles of all watchlist assets...")
         n = chronos_brain.BRAIN.bootstrap_train(feeds.get_candles, config.WATCHLIST, log=self.log)
         self.chronos_bootstrapping = False
+        ch = self.pipeline.intelligence.challenger
+        if n and not ch.samples_trained:         # start both models from the same place
+            ch.w, ch.samples_trained = dict(chronos_brain.BRAIN.w), \
+                chronos_brain.BRAIN.samples_trained
+            ch.save()
         self.log(f"Chronos AUTO-TRAIN complete: learned from {n} historical samples "
                  f"(total {chronos_brain.BRAIN.samples_trained}) + built-in knowledge base")
 
@@ -336,16 +408,26 @@ class TradingEngine:
                             "change_pct": round((price / day_open - 1) * 100, 3),
                             "tick": "up" if price >= prev else "down",
                             "source": source, "ts": time.time(),
+                            "candle_ts": candles[-1]["t"],
+                            "simulated": source not in marketdata.REAL_SOURCES,
                             "market_open": mh["open"], "venue": mh["venue"],
                             "session": mh["session"],
                         }
-                    if mh["open"]:
+                    if source not in marketdata.REAL_SOURCES:
+                        # made-up prices must never touch a position or an order
+                        if any(p["symbol"] == asset["symbol"]
+                               for p in self.broker.positions.values()):
+                            self.pipeline.alerts.ring(
+                                "data", f"{asset['symbol']}:{int(time.time() // 3600)}",
+                                f"{asset['symbol']} has no real prices right now; its "
+                                "stop cannot be checked", "critical", asset["symbol"])
+                    elif mh["open"]:
                         self._manage_positions(asset["symbol"], price, candles)
                         self._check_pending_order(asset["symbol"], price)
                 except Exception as e:
                     self.log(f"price loop error {asset['symbol']}: {e}")
-            self.broker.equity = self.broker.balance + sum(
-                p["pnl"] for p in self.broker.positions.values())
+            with self.lock:
+                self.broker.refresh()
             if cycle % 3 == 1:
                 open_n = sum(1 for m in self.market.values() if m.get("market_open"))
                 self.act("track", f"tick cycle #{cycle}: fetched {fetched} OPEN-market "
@@ -355,124 +437,113 @@ class TradingEngine:
             time.sleep(config.PERF["price_sleep"])
 
     def _manage_positions(self, symbol, price, candles):
-        """Auto TP/SL hit detection + breakeven + ATR trailing."""
+        """Apply the shared exit rules (core/exits.py) to every candle since the
+        last look, so a stop touched between two looks is not missed."""
         from . import indicators as ind
-        self.broker.mark(symbol, price)
-        a = ind.atr(candles) or price * 0.005
-        to_close = []
+        step = marketdata.STEP[self.interval]
         with self.lock:
-            positions = [p for p in self.broker.positions.values() if p["symbol"] == symbol]
-        for p in positions:
-            d = 1 if p["side"] == "BUY" else -1
-            r_dist = abs(p["entry"] - p["initial_sl"])
-            move = (price - p["entry"]) * d
+            self.broker.mark(symbol, price)
+            atr = ind.atr(candles) or price * 0.005
+            changed = False
+            for p in [p for p in self.broker.positions.values() if p["symbol"] == symbol]:
+                old_sl = p["sl"]
+                changed = True
+                for hi, lo, close, first, done, t in self._unseen(p, price, candles, step):
+                    fills = exits.step(p, hi, lo, close, atr, t, first, done)
+                    if self._fill(p, fills):
+                        break
+                else:
+                    if p["sl"] != old_sl and not p.pop("_told", False):
+                        self.pipeline.on_moved(p, f"trail {p['sl']:.6g}", p["sl"])
+                    self._council_exit(p, price)
+            if changed:
+                self.pipeline.store.save_positions(self.broker.positions)
 
-            # ---- PROFIT LADDER (regime-adaptive multi-level exits) ----
-            # Level 1: bank 50% at +partial_at_r (regime decides: 0.7R in
-            #          high-vol, 0.8R ranging, 1.0-1.2R in trends), SL->entry.
-            # Level 2: bank another 25% at +2R, lock SL at +1R.
-            # Rest rides the ATR trail toward full TP.
-            partial_r = p["meta"].get("partial_at_r", 1.0)
-            if not p.get("partial_done") and r_dist > 0 and move >= partial_r * r_dist:
-                banked = self.broker.partial_close(p["id"], price, 0.5)
-                p["sl"] = p["entry"]
-                p["be_moved"] = True
-                self.log(f"{symbol} {p['side']} LADDER 1: banked {banked:+.2f} "
-                         f"(50% @ +{partial_r}R), SL -> entry, rest risk-free")
-                self.act("trade", f"{symbol} ladder-1 profit {banked:+.2f} banked "
-                         f"@ +{partial_r}R - remainder is a free trade")
-            if p.get("partial_done") and not p.get("partial2_done") \
-                    and r_dist > 0 and move >= 2.0 * r_dist:
-                banked2 = self.broker.partial_close(p["id"], price, 0.5)  # 50% of rest = 25% of orig
-                p["partial2_done"] = True
-                lock = p["entry"] + d * 1.0 * r_dist
-                if (d == 1 and lock > p["sl"]) or (d == -1 and lock < p["sl"]):
-                    p["sl"] = lock
-                self.log(f"{symbol} {p['side']} LADDER 2: banked {banked2:+.2f} "
-                         f"(25% @ +2R), SL locked at +1R")
-                self.act("trade", f"{symbol} ladder-2 profit {banked2:+.2f} banked "
-                         f"@ +2R - stop locked at +1R")
-
-            # after ladder-1, lock more as price advances
-            if p.get("partial_done") and r_dist > 0 and move >= 1.6 * r_dist:
-                lock = p["entry"] + d * 0.6 * r_dist
-                if (d == 1 and lock > p["sl"]) or (d == -1 and lock < p["sl"]):
-                    p["sl"] = lock
-            # ATR trail after 1.8R with a loose 1.8*ATR gap
-            if r_dist > 0 and move >= 1.8 * r_dist:
-                new_sl = price - d * 1.8 * a
-                if (d == 1 and new_sl > p["sl"]) or (d == -1 and new_sl < p["sl"]):
-                    p["sl"] = new_sl
-
-            # ---- SMART EARLY EXIT: council flipped hard against us ----
-            # Losing the full 1R when the market has clearly turned is
-            # donation. If the latest council verdict is STRONGLY opposite
-            # (conf >= 55) and we're still in the loss zone, cut at ~-0.3R.
-            an = self.last_analysis.get(symbol)
-            if an and time.time() - an["ts"] < 240 and move < 0:
-                av = an["verdict"]
-                opposite = (av["direction"] == "DOWN") if p["side"] == "BUY" \
-                    else (av["direction"] == "UP")
-                if opposite and av["confidence"] >= 55 and move <= -0.25 * r_dist:
-                    to_close.append((p["id"], price, "Early exit (council flipped)"))
-                    continue
-            # TP / SL hits
-            stop_reason = ("Partial TP + stop at entry" if p.get("partial_done")
-                           else ("Breakeven stop hit" if p["be_moved"] else "SL hit"))
-            if d == 1:
-                if price >= p["tp"]:
-                    to_close.append((p["id"], p["tp"], "TP hit"))
-                elif price <= p["sl"]:
-                    to_close.append((p["id"], p["sl"], stop_reason))
-            else:
-                if price <= p["tp"]:
-                    to_close.append((p["id"], p["tp"], "TP hit"))
-                elif price >= p["sl"]:
-                    to_close.append((p["id"], p["sl"], stop_reason))
-        for pid, px, reason in to_close:
-            self._close_and_learn(pid, px, reason)
-
-    def _close_and_learn(self, pid, price, reason):
-        p = self.broker.close(pid, price, reason)
-        if not p:
-            return
-        # ---- loss management (accuracy protection) ----
-        today = time.strftime("%Y-%m-%d")
-        if today != self.day_stamp:
-            self.day_stamp, self.day_pnl = today, 0.0
-        self.day_pnl += p["pnl"]
-        if p["pnl"] < 0:
-            self.loss_streak += 1
-            # cooldown: do NOT re-enter this symbol for 45 min after a loss -
-            # the market that just stopped you out is usually still hostile
-            with self.lock:
-                self.symbol_cooldown[p["symbol"]] = time.time() + 45 * 60
-            self.act("skip", f"{p['symbol']} on 45min cooldown after loss "
-                     f"(streak {self.loss_streak})")
+    def _unseen(self, p, price, candles, step):
+        """(high, low, close, open, completed, time) for the part of each candle
+        this position has not been checked against yet."""
+        now, w, out = time.time(), p.get("watch") or {}, []
+        last = candles[-1]
+        if w.get("iv") == step:
+            for c in candles:
+                newest, done = c is last, c["t"] + step <= now
+                close = price if newest else c["c"]
+                if c["t"] == w["t"]:
+                    # only what is NEW beyond the last look counts
+                    hi = c["h"] if c["h"] > w["h"] else max(close, price if newest else close)
+                    lo = c["l"] if c["l"] < w["l"] else min(close, price if newest else close)
+                    out.append((hi, lo, close, None, done, min(now, c["t"] + step)))
+                elif c["t"] > w["t"]:
+                    out.append((c["h"], c["l"], close, c["o"], done,
+                                min(now, c["t"] + step)))
         else:
-            self.loss_streak = 0
-        self.log(f"CLOSED {p['symbol']} {p['side']} @ {price:.5g} | {reason} | "
-                 f"PnL {p['pnl']:+.2f} | balance {self.broker.balance:.2f}")
-        self.act("trade", f"CLOSED {p['symbol']} {p['side']}: {reason}, "
-                 f"PnL {p['pnl']:+.2f} -> journaled")
-        self._journal_trade(p, price, reason)
-        # feed the outcome back into Chronos (online self-training)
-        feats = p["meta"].get("features")
-        if feats:
-            went_up = (price > p["entry"])
-            pred_up = p["side"] == "BUY"
-            chronos_brain.BRAIN.feedback(feats, went_up, pred_up)
-            self.log(f"Chronos learned from trade outcome "
-                     f"(live feedback #{chronos_brain.BRAIN.live_feedback}, "
-                     f"accuracy {chronos_brain.BRAIN.accuracy}%)")
-        self.save()
+            # first look (or a new timeframe): this candle began before us
+            out.append((price, price, price, None, False, now))
+        p["watch"] = {"t": last["t"], "h": last["h"], "l": last["l"], "iv": step}
+        return out
+
+    def _fill(self, p, fills):
+        """Execute fills from the exit rules. True when the position is gone."""
+        spec = spec_for(asset_of(p["symbol"]))
+        for f in fills:
+            limit = f["reason"] in ("TP hit", "ladder-1", "ladder-2")
+            px = f["price"] if limit else spec.fill_price(f["price"], p["side"] == "SELL")
+            qty = p["qty"] * f["fraction"]
+            fee = spec.commission(px, qty) * p.get("fx", 1.0)
+            if f["final"]:
+                self._close_and_learn(p["id"], px, f["reason"], fee)
+                return True
+            banked = self.broker.partial_close(p["id"], px, f["fraction"], fee)
+            p["_told"] = True
+            self.log(f"{p['symbol']} {p['side']} {f['reason'].upper()}: banked "
+                     f"{banked:+.2f}, stop now {p['sl']:.6g}")
+            self.pipeline.on_moved(p, f["reason"], p["sl"])
+        return False
+
+    def _council_exit(self, p, price):
+        """Leave early when the council has turned strongly against a losing
+        trade. The council may close a trade; it can never open one alone."""
+        d = 1 if p["side"] == "BUY" else -1
+        move = (price - p["entry"]) * d
+        an = self.last_analysis.get(p["symbol"])
+        if not an or time.time() - an["ts"] >= 240 or not (an.get("data") or {}).get("ok"):
+            return
+        v = an["verdict"]
+        opposite = (v["direction"] == "DOWN") == (d == 1)
+        if opposite and v["confidence"] >= 55 \
+                and move <= -0.25 * abs(p["entry"] - p["initial_sl"]):
+            self._fill(p, [{"price": price, "fraction": 1.0, "final": True,
+                            "reason": "Early exit (council flipped)"}])
+
+    def _close_and_learn(self, pid, price, reason, fee=0.0):
+        with self.lock:
+            p = self.broker.close(pid, price, reason, fee)
+            if not p:
+                return None
+            self.roll_day()
+            self.day_pnl += p["pnl"]
+            self.week_pnl += p["pnl"]
+            if p["pnl"] < 0:
+                self.loss_streak += 1
+                # do NOT re-enter this symbol for 45 min after a loss
+                self.symbol_cooldown[p["symbol"]] = time.time() + 45 * 60
+                self.act("skip", f"{p['symbol']} on 45min cooldown after loss "
+                         f"(streak {self.loss_streak})")
+            elif p["pnl"] > 0:
+                self.loss_streak = 0
+            self.log(f"CLOSED {p['symbol']} {p['side']} @ {price:.5g} | {reason} | "
+                     f"PnL {p['pnl']:+.2f} | balance {self.broker.balance:.2f}")
+            self.act("trade", f"CLOSED {p['symbol']} {p['side']}: {reason}, "
+                     f"PnL {p['pnl']:+.2f} -> journaled")
+            self._journal_trade(p, price, reason)
+            self.save()
+        self.pipeline.on_closed(p, reason)
+        return p
 
     def _journal_trade(self, p, exit_price, reason):
         """Write the complete story of a closed trade into the journal."""
         meta = p.get("meta", {})
-        d = 1 if p["side"] == "BUY" else -1
-        risk = abs(p["entry"] - p["initial_sl"])
-        r_multiple = round(((exit_price - p["entry"]) * d) / risk, 2) if risk else None
+        r_multiple = p.get("r_multiple")       # the whole trade, partials and costs in
         held = p["closed"] - p["opened"]
         outcome = "WIN" if p["pnl"] > 0 else ("LOSS" if p["pnl"] < 0 else "FLAT")
         why_closed = {
@@ -484,8 +555,13 @@ class TradingEngine:
             "Early exit (council flipped)": "The AI council flipped strongly "
                 "against this trade while it was losing - cut at ~-0.3R instead "
                 "of donating the full -1R",
-            "Partial TP + stop at entry": "Profit ladder banked partials, then "
-                "price returned to the locked stop - net result is still a profit",
+            "Partial TP + stop": "Part of the profit was banked, then price came "
+                "back to the raised stop",
+            "Setup invalidated": "A candle closed beyond the level the setup "
+                "depended on, before the stop was reached",
+            "Session close": "Closed before the market shut, so nothing is held "
+                "overnight",
+            "Time limit": "The longest holding time you set was reached",
         }.get(reason, reason)
         entry = {
             "id": p["id"],
@@ -498,7 +574,10 @@ class TradingEngine:
             "tp": round(p["tp"], 6), "sl": round(p["sl"], 6),
             "initial_sl": round(p["initial_sl"], 6),
             "sl_moved_to_breakeven": p.get("be_moved", False),
-            "qty": round(p["qty"], 6),
+            "qty": round(p.get("initial_qty", p["qty"]), 6),
+            "costs": round(p.get("fees", 0.0), 4),
+            "strategy": meta.get("strategy") or "council",
+            "trace_id": meta.get("trace_id"), "order_id": meta.get("order_id"),
             "close_reason": reason,
             "close_explanation": why_closed,
             "opened_at": p["opened"], "closed_at": p["closed"],
@@ -521,66 +600,10 @@ class TradingEngine:
             from . import memory
             entry2 = dict(entry)
             entry2["asset_type"] = meta.get("asset_type", "")
-            entry2["interval"] = self.interval
+            entry2["interval"] = meta.get("interval") or self.interval
             memory.record_trade(entry2, source="live")
-        except Exception:
-            pass
-
-    # -------------------------------------------------------------- #
-    def _live_learn_loop(self):
-        """
-        Continuous live-market training: every council analysis registers a
-        prediction (features + direction + price). ~30 minutes later Chronos
-        checks what the live market actually did and trains on the outcome -
-        so Chronos keeps learning from real market movements even when no
-        trade was placed.
-        """
-        while self.running:
-            now = time.time()
-            due = []
-            with self.lock:
-                still_waiting = []
-                for pr in self.pending_predictions:
-                    if now - pr["ts"] >= pr["horizon_sec"]:
-                        due.append(pr)
-                    else:
-                        still_waiting.append(pr)
-                self.pending_predictions = still_waiting[-200:]
-            for pr in due:
-                q = self.market.get(pr["symbol"])
-                if not q:
-                    continue
-                went_up = q["price"] > pr["price"]
-                pred_up = pr["direction"] == "UP"
-                chronos_brain.BRAIN.feedback(pr["features"], went_up, pred_up)
-                self.live_lessons += 1
-                move = (q["price"] / pr["price"] - 1) * 100
-                hit = "correct" if went_up == pred_up else "wrong"
-                self.log(f"Chronos live-lesson #{self.live_lessons}: {pr['symbol']} "
-                         f"predicted {pr['direction']}, market moved {move:+.2f}% "
-                         f"({hit}) - accuracy now {chronos_brain.BRAIN.accuracy}%")
-                self.act("chronos", f"live-lesson #{self.live_lessons}: {pr['symbol']} "
-                         f"prediction {pr['direction']} was {hit} "
-                         f"(market {move:+.2f}%) - brain retrained, "
-                         f"accuracy {chronos_brain.BRAIN.accuracy}%")
-            time.sleep(20)
-
-    def _register_prediction(self, verdict):
-        """Queue a council prediction for later outcome-checking."""
-        if not verdict.get("features"):
-            return
-        v = verdict["verdict"]
-        if v["confidence"] < 10:      # skip no-conviction calls
-            return
-        with self.lock:
-            # one pending prediction per symbol at a time
-            if any(p["symbol"] == verdict["symbol"] for p in self.pending_predictions):
-                return
-            self.pending_predictions.append({
-                "symbol": verdict["symbol"], "direction": v["direction"],
-                "price": verdict["price"], "features": verdict["features"],
-                "ts": time.time(), "horizon_sec": 1800,
-            })
+        except Exception as e:
+            self.log(f"trade memory error: {type(e).__name__}: {e}")
 
     # -------------------------------------------------------------- #
     def _council_loop(self):
@@ -629,7 +652,7 @@ class TradingEngine:
                 v = verdict["verdict"]
                 self.log(f"Council {asset['symbol']} [{self.interval}]: {v['direction']} "
                          f"score={v['score']} conf={v['confidence']}")
-                self._register_prediction(verdict)
+                self.pipeline.intelligence.record(verdict)
                 self._maybe_signal(asset, verdict)
                 self._update_final_setup()
                 time.sleep(config.PERF["council_sleep"])
@@ -642,6 +665,13 @@ class TradingEngine:
         If auto_trade is ON it is also placed immediately."""
         v = verdict["verdict"]
         sym = asset["symbol"]
+        data = verdict.get("data") or {}
+        if not data.get("ok"):
+            with self.lock:
+                self.signals.pop(sym, None)
+            self.act("skip", f"{sym}: no signal, the data is not good enough "
+                     f"({'; '.join(data.get('problems') or ['unknown'])[:120]})")
+            return
         if v["confidence"] < self.min_conf:
             with self.lock:
                 # confidence dropped below threshold -> retire stale signal
@@ -662,7 +692,8 @@ class TradingEngine:
                 "side": side, "entry": plan["entry"], "tp": plan["tp"],
                 "sl": plan["sl"], "rr": plan.get("rr"), "tp_source": plan.get("tp_source"),
                 "confidence": v["confidence"], "score": v["score"],
-                "regime": v.get("regime"),
+                "regime": v.get("regime"), "interval": verdict["interval"],
+                "bar_close": data.get("bar_close"), "source": verdict["data_source"],
                 "reasons": top_reasons,
                 "members": {k: m["score"] for k, m in verdict["members"].items()},
                 "features": verdict.get("features"),
@@ -673,6 +704,7 @@ class TradingEngine:
             }
             if fresh:
                 self.signals_scanned += 1
+            sig = copy.deepcopy(self.signals[sym])
         if fresh:
             self.log(f"SIGNAL #{self.signals_scanned} scanned: {side} {sym} "
                      f"@ {plan['entry']:.6g} TP={plan['tp']:.6g} SL={plan['sl']:.6g} "
@@ -681,6 +713,9 @@ class TradingEngine:
             self.act("signal", f"TRADE FOUND: {side} {sym} conf {v['confidence']}% "
                      f"entry {plan['entry']:.6g} TP {plan['tp']:.6g} SL {plan['sl']:.6g}"
                      + ("" if self.auto_trade else " - waiting for YOUR click"))
+        cand = self.pipeline.from_council(sig, sig["bar_close"], sig["source"])
+        with self.lock:
+            self.signals[sym]["candidate_id"] = cand.id
         # persistence tracking: same-direction signal on consecutive scans?
         prev_side, streak = self.confirm_count.get(sym, (None, 0))
         streak = streak + 1 if prev_side == side else 1
@@ -793,8 +828,9 @@ class TradingEngine:
                      "- better entry than chasing")
             self.place_trade(symbol, source="auto")
         elif expired:
-            # no pullback came - momentum is strong; enter at market
-            self.act("trade", f"{symbol}: no pullback in 10min, taking market entry")
+            # no pullback came: enter only if price is still near the plan
+            # (the gateway refuses once it has run more than 0.35R away)
+            self.act("trade", f"{symbol}: no pullback in 10min, trying a market entry")
             self.place_trade(symbol, source="auto")
 
     def _update_final_setup(self):
@@ -887,118 +923,60 @@ class TradingEngine:
 
     # -------------------------------------------------------------- #
     def place_trade(self, symbol, source="manual"):
-        """Place the scanned signal for `symbol` - called when YOU click it."""
-        with self.lock:
-            sig = self.signals.get(symbol)
-            if not sig or sig["status"] != "waiting":
-                return {"ok": False, "error": "no waiting signal for this symbol"}
-            if time.time() > sig["expires"]:
-                sig["status"] = "expired"
-                return {"ok": False, "error": "signal expired - wait for a fresh scan"}
-            open_same = [p for p in self.broker.positions.values()
-                         if p["symbol"] == symbol]
-            if open_same:
-                return {"ok": False, "error": "position already open on this symbol"}
-            if len(self.broker.positions) >= 6:
-                return {"ok": False, "error": "max 6 open positions reached"}
-            # cooldown after a loss on this symbol (manual click overrides)
-            cd = self.symbol_cooldown.get(symbol, 0)
-            if source == "auto" and time.time() < cd:
-                return {"ok": False, "error": f"cooldown after loss "
-                        f"({int((cd - time.time()) / 60)}min left)"}
-            # correlation cap: crypto moves together - one dip kills every
-            # long at once. Max 2 same-direction positions per asset type.
-            if source == "auto":
-                sig_type = sig.get("type")
-                same_dir = [p for p in self.broker.positions.values()
-                            if p["side"] == sig["side"]
-                            and p["meta"].get("asset_type") == sig_type]
-                if len(same_dir) >= 2:
-                    return {"ok": False, "error":
-                            f"correlation cap: already {len(same_dir)} "
-                            f"{sig['side']} {sig_type} positions"}
-            # daily circuit breaker: stop auto-trading after -3% of capital day
-            cap_ref = self.trade_capital if self.trade_capital > 0 else self.broker.balance
-            if source == "auto" and self.day_pnl < -0.03 * cap_ref:
-                return {"ok": False, "error": "daily loss limit hit - auto paused today"}
+        """Prepare the signal for `symbol` as an order ticket.
 
-        # execute at CURRENT live price (not the scan price)
-        q = self.market.get(symbol)
-        entry = q["price"] if q else sig["entry"]
-        side, tp, sl = sig["side"], sig["tp"], sig["sl"]
-        # shift TP/SL by the slippage between scan price and live price
-        drift = entry - sig["entry"]
-        tp, sl = tp + drift, sl + drift
-        # trading capital: if you set an amount (e.g. 1000), all sizing
-        # uses ONLY that amount - never more than you decided to trade with
-        capital = self.trade_capital if self.trade_capital > 0 else self.broker.equity
-        capital = min(capital, self.broker.equity)   # can't trade more than you have
-        risk_amount = capital * self.risk_pct / 100
-        # CONFIDENCE-BASED SIZING: borderline setups risk 0.5x, monsters 1.5x
-        from . import regime as regime_mod
-        conf_mult = regime_mod.confidence_size_mult(
-            sig.get("confidence", self.min_conf), self.min_conf)
-        risk_amount *= conf_mult
-        # REGIME SIZE MULTIPLIER: high-volatility regimes trade half size
-        reg_info = sig.get("regime") or {}
-        risk_amount *= reg_info.get("size_mult", 1.0)
-        # after 2+ consecutive losses, halve size until a winner resets it
-        if self.loss_streak >= 2:
-            risk_amount *= 0.5
-        if self.loss_streak >= 4:
-            risk_amount *= 0.5           # quarter size in a bad streak
-        stop_dist = abs(entry - sl)
-        if stop_dist <= 0:
-            return {"ok": False, "error": "invalid stop distance"}
-        qty = max(risk_amount / stop_dist, 1e-9)
-        # cap notional exposure to the trading capital (with modest leverage)
-        max_qty = (capital * 0.2 * 10) / entry
-        qty = min(qty, max_qty)
-
-        pid = self.broker.open(symbol, side, qty, entry, tp, sl, meta={
-            "confidence": sig["confidence"], "score": sig["score"],
-            "features": sig.get("features"), "members": sig.get("members"),
-            "reasons": sig.get("reasons"), "signal_id": sig["id"],
-            "placed_by": source, "signal_ts": sig["ts"],
-            "asset_type": sig.get("type"),
-            "regime": (sig.get("regime") or {}).get("name"),
-            "partial_at_r": (sig.get("regime") or {}).get("partial_at_r", 1.0),
-            "size_mult_used": round(conf_mult * reg_info.get("size_mult", 1.0), 2),
-        })
+        manual: returns {"ok": True, "needs_approval": True, "ticket": ...}; the
+        trade happens when that exact ticket is approved.
+        auto:   paper only, approved by the auto-paper policy.
+        """
         with self.lock:
-            sig["status"] = "placed"
-            sig["position_id"] = pid
-            self.commands.append({
-                "id": pid, "action": "OPEN", "symbol": symbol, "side": side,
-                "qty": round(qty, 6), "entry": entry, "tp": tp, "sl": sl,
-                "confidence": sig["confidence"], "ts": time.time(),
-                "delivered": False,
-            })
-            self.commands = self.commands[-100:]
-        self.log(f"TRADE PLACED ({source}): {side} {symbol} qty={qty:.6g} "
-                 f"@ {entry:.6g} TP={tp:.6g} SL={sl:.6g}")
-        self.act("trade", f"PLACED ({source}): {side} {symbol} @ {entry:.6g} "
-                 f"TP {tp:.6g} / SL {sl:.6g} qty {qty:.6g}")
-        return {"ok": True, "position_id": pid, "entry": entry, "tp": tp, "sl": sl,
-                "qty": qty}
+            sig = copy.deepcopy(self.signals.get(symbol))
+        if not sig or sig["status"] != "waiting":
+            return {"ok": False, "error": "no waiting signal for this symbol"}
+        if time.time() > sig["expires"]:
+            with self.lock:
+                self.signals[symbol]["status"] = "expired"
+            return {"ok": False, "error": "signal expired - wait for a fresh scan"}
+        meta = {"confidence": sig["confidence"], "score": sig["score"],
+                "members": sig.get("members"), "reasons": sig.get("reasons"),
+                "signal_id": sig["id"], "signal_ts": sig["ts"]}
+        pipe = self.pipeline
+        cand = pipe.candidate(sig.get("candidate_id") or "")
+        if not cand:
+            return {"ok": False, "error": "this signal has no candidate yet"}
+        if source == "auto":
+            if not self.auto_trade:
+                return {"ok": False, "error": "auto trading is off"}
+            return pipe.auto(cand, meta)
+        try:
+            t = pipe.prepare(cand.id, source=source, meta=meta)
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+        if t["state"] != "awaiting_approval":
+            return {"ok": False, "error": t.get("reason") or t["state"], "ticket": t}
+        return {"ok": True, "needs_approval": True, "ticket": t}
 
     # -------------------------------------------------------------- #
     def manual_close(self, pid):
-        with self.lock:
-            p = self.broker.positions.get(pid)
+        """Closing is always allowed: no entry limit applies to an exit."""
+        p = self.broker.positions.get(pid)
         if not p:
             return None
-        q = self.market.get(p["symbol"])
-        price = q["price"] if q else p["entry"]
-        self._close_and_learn(pid, price, "manual close")
+        candles, source = feeds.get_candles(asset_of(p["symbol"]), self.interval, 60)
+        with self.lock:
+            p = self.broker.positions.get(pid)
+            if not p:
+                return None
+            # a real price now, else the last real one we saw
+            price = candles[-1]["c"] if source in marketdata.REAL_SOURCES \
+                else p.get("last") or p["entry"]
+            self._fill(p, [{"price": price, "fraction": 1.0, "final": True,
+                            "reason": "manual close"}])
         return True
 
     def pending_commands(self):
-        with self.lock:
-            out = [c for c in self.commands if not c["delivered"]]
-            for c in out:
-                c["delivered"] = True
-            return out
+        """Orders for the MT5 bridge: only ones you approved for MT5."""
+        return self.pipeline.gateway.mt5_commands()
 
     def get_signals(self):
         """All scanned setups: waiting (clickable), placed, expired."""
@@ -1039,6 +1017,11 @@ class TradingEngine:
                                     "session": m.get("session")}
                                 for s, m in self.market.items()}}
 
+    def _waiting_predictions(self):
+        with self.pipeline.store.db() as c:
+            return c.execute("SELECT COUNT(DISTINCT group_id) FROM predictions WHERE "
+                             "resolved IS NULL").fetchone()[0]
+
     def status(self):
         with self.lock:
             waiting = [s for s in self.signals.values() if s["status"] == "waiting"]
@@ -1050,6 +1033,10 @@ class TradingEngine:
                 "signals_scanned": self.signals_scanned,
                 "counters": dict(self.counters),
                 "auto_trade": self.auto_trade,
+                "mode": "LIVE" if config.live_allowed() else "PAPER",
+                "killed": self.pipeline.gateway.killed(),
+                "day_pnl": round(self.day_pnl, 2), "week_pnl": round(self.week_pnl, 2),
+                "loss_streak": self.loss_streak, "save_error": self.save_error,
                 "min_confidence": self.min_conf,
                 "risk_pct": self.risk_pct,
                 "trade_capital": self.trade_capital,
@@ -1064,7 +1051,7 @@ class TradingEngine:
                     "samples_trained": chronos_brain.BRAIN.samples_trained,
                     "live_feedback": chronos_brain.BRAIN.live_feedback,
                     "live_lessons": self.live_lessons,
-                    "pending_predictions": len(self.pending_predictions),
+                    "pending_predictions": self._waiting_predictions(),
                     "accuracy": chronos_brain.BRAIN.accuracy,
                     "bootstrapping": self.chronos_bootstrapping,
                 },

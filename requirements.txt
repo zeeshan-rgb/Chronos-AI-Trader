@@ -11,3 +11,5 @@ websockets
 numpy
 scikit-learn
 lightgbm
+pydantic>=2
+tzdata

@@ -1,0 +1,264 @@
+import random
+import sqlite3
+import time
+import unittest
+
+from tests.support import MARKET, buy, candidate, config, reopen, reset, walk
+from chronos_trader import chronos_brain, council
+from chronos_trader.core import store as store_mod
+from chronos_trader.core.instruments import asset_of
+from chronos_trader.core.store import Store
+
+
+def verdict(conf=60, up=True, prob=0.7, price=100.0, ok=True, feats=None):
+    return {"symbol": "BTCUSDT", "interval": "5m", "price": price, "data": {"ok": ok},
+            "features": feats if feats is not None else {"ema_trend": 1.0 if up else -1.0},
+            "verdict": {"direction": "UP" if up else "DOWN", "confidence": conf,
+                        "regime": {"name": "RANGING"}},
+            "members": {"chronos": {"score": 40, "detail": {"prob_up": prob}},
+                        "news": {"score": -20}, "gemini": {"score": None}}}
+
+
+class Learning(unittest.TestCase):
+    def setUp(self):
+        self.e = reset()
+        self.i = self.e.pipeline.intelligence
+
+    def fill(self, n, champ, chall, seed=1):
+        """n resolved predictions; champ/chall say prob_up given the outcome."""
+        rnd = random.Random(seed)
+        with self.i.store.db() as c:
+            for k in range(n):
+                up = rnd.random() < 0.5
+                for m, p in (("chronos", champ(up, rnd)), ("chronos_challenger", chall(up, rnd)),
+                             ("council", champ(up, rnd))):
+                    c.execute("INSERT INTO predictions(ts,symbol,interval,regime,model,score,prob,"
+                              "price,horizon,group_id,resolved,went_up,move_pct) VALUES "
+                              "(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                              (k, "BTCUSDT", "5m", "RANGING", m, 0, p, 100, 1800, f"g{k}",
+                               k + 1, int(up), 0.1))
+
+    def test_votes_are_recorded_then_scored(self):
+        self.assertTrue(self.i.record(verdict()))
+        self.assertFalse(self.i.record(verdict()), "one open question per market")
+        self.assertEqual(self.i.resolve(), [])               # not due yet
+        due = time.time() + 2200
+        MARKET.set("BTCUSDT", walk(103.0, now=due))
+        before = dict(chronos_brain.BRAIN.w)
+        got = self.i.resolve(due)
+        self.assertEqual(len(got), 1)
+        r = self.i.report()
+        self.assertEqual(set(r["models"]), {"chronos", "chronos_challenger", "council", "news"})
+        self.assertEqual(r["models"]["chronos"]["n"], 1)
+        self.assertFalse(r["models"]["chronos"]["enough_data"])
+        # the champion is untouched; only the challenger learned
+        self.assertEqual(chronos_brain.BRAIN.w, before)
+        self.assertEqual(self.i.challenger.live_feedback, 1)
+
+    def test_simulated_data_teaches_nothing(self):
+        self.assertFalse(self.i.record(verdict(ok=False)))
+        self.i.record(verdict())
+        MARKET.source = "SIMULATED"
+        self.assertEqual(self.i.resolve(time.time() + 2200), [])
+        self.assertEqual(self.i.challenger.live_feedback, 0)
+
+    def test_trade_results_do_not_change_the_champion(self):
+        before = dict(chronos_brain.BRAIN.w)
+        pos, _ = buy(self.e)
+        self.e._manage_positions("BTCUSDT", 98.0, walk(98.0))
+        self.assertEqual(self.e.broker.positions, {})
+        self.assertEqual(chronos_brain.BRAIN.w, before)
+
+    def test_brier_and_calibration(self):
+        self.fill(400, lambda up, r: 0.5, lambda up, r: 0.9 if up else 0.1)
+        m = self.i.report()["models"]
+        self.assertAlmostEqual(m["chronos"]["brier"], 0.25, 3)
+        self.assertAlmostEqual(m["chronos_challenger"]["brier"], 0.01, 3)
+        self.assertGreater(m["chronos_challenger"]["skill"], 0.9)
+        self.assertEqual(m["chronos_challenger"]["accuracy"], 1.0)
+        self.assertLess(m["chronos"]["calibration_error"], 0.06)
+
+    def test_promotion_needs_evidence(self):
+        self.assertFalse(self.i.promote()[0])
+        self.fill(100, lambda up, r: 0.5, lambda up, r: 0.9 if up else 0.1)
+        self.assertFalse(self.i.promote()[0], "too few predictions")
+
+    def test_no_promotion_without_a_clear_gain(self):
+        self.fill(400, lambda up, r: r.uniform(.4, .6), lambda up, r: r.uniform(.4, .6))
+        self.assertFalse(self.i.compare()["can_promote"])
+
+    def test_better_but_worse_than_guessing(self):
+        self.fill(400, lambda up, r: 0.05 if up else 0.95, lambda up, r: 0.3 if up else 0.7)
+        c = self.i.compare()
+        self.assertFalse(c["can_promote"])
+        self.assertIn("guessing", c["why"])
+
+    def test_promotion_copies_and_keeps_a_backup(self):
+        chronos_brain.BRAIN.save()
+        self.i.challenger.w["rsi_norm"] = 1.234
+        self.fill(400, lambda up, r: 0.5, lambda up, r: 0.8 if up else 0.2)
+        old = dict(chronos_brain.BRAIN.w)
+        self.addCleanup(chronos_brain.BRAIN.w.update, old)
+        ok, why = self.i.promote()
+        self.assertTrue(ok, why)
+        self.assertEqual(chronos_brain.BRAIN.w["rsi_norm"], 1.234)
+        self.assertTrue(list(config.DATA_DIR.glob("*.bak.json")))
+        # the evidence starts again for the new champion
+        self.assertEqual(self.i.compare()["n"], 0)
+
+    def test_a_council_run_can_be_recorded(self):
+        MARKET.set("BTCUSDT", walk(100, 300))
+        v = council.analyze(asset_of("BTCUSDT"), use_llms=False)
+        self.assertTrue(v["data"]["ok"], v["data"])
+        self.assertTrue(self.i.record(v))
+
+
+class Alerts(unittest.TestCase):
+    def setUp(self):
+        self.e = reset()
+        self.a = self.e.pipeline.alerts
+
+    def kinds(self):
+        return [x["kind"] for x in self.a.list()]
+
+    def test_rings_once_per_key(self):
+        self.assertTrue(self.a.ring("news", "k", "m"))
+        self.assertFalse(self.a.ring("news", "k", "m"))
+        self.assertTrue(self.a.ring("news", "k2", "m"))
+        with self.assertRaises(ValueError):
+            self.a.ring("nonsense", "k", "m")
+
+    def test_a_broken_channel_is_harmless(self):
+        self.a.sinks.append(lambda a: 1 / 0)
+        self.assertTrue(self.a.ring("news", "k", "m"))
+
+    def test_price_rule_rings_once(self):
+        self.a.add_rule("BTCUSDT", "above", 101)
+        for px in (100, 102, 103):
+            self.a.check_prices({"BTCUSDT": px})
+        self.assertEqual(self.kinds().count("price"), 1)
+        self.assertEqual(self.a.rules(), [])
+
+    def test_position_life(self):
+        pos, _ = buy(self.e, rr=4.0)
+        self.e.market["BTCUSDT"] = {"symbol": "BTCUSDT", "price": 99.2, "market_open": True}
+        p = self.e.pipeline
+        p.watch()
+        p.watch()
+        self.assertEqual(self.kinds().count("stop_near"), 1)
+        self.e._manage_positions("BTCUSDT", 101.3, walk(101.3))
+        self.assertIn("breakeven", self.kinds())
+        self.e._manage_positions("BTCUSDT", 99.0, walk(99.0))
+        self.assertIn("stop_hit", self.kinds())
+        self.e.day_pnl = -400
+        p.watch()
+        self.assertIn("daily_limit", self.kinds())
+
+    def test_simulated_quotes_ring_nothing(self):
+        self.a.add_rule("BTCUSDT", "above", 1)
+        self.e.market["BTCUSDT"] = {"symbol": "BTCUSDT", "price": 99.2, "market_open": True,
+                                    "simulated": True}
+        self.e.pipeline.watch()
+        self.assertNotIn("price", self.kinds())
+
+
+class Storage(unittest.TestCase):
+    def test_audit_detects_changes(self):
+        s = reset().pipeline.store
+        for i in range(5):
+            s.event("t", "x", f"m{i}")
+        self.assertEqual(s.verify_audit(), (True, None))
+        with s.db() as c:
+            c.execute("UPDATE events SET message='other' WHERE seq=3")
+        self.assertEqual(s.verify_audit(), (False, 3))
+
+    def test_migration_keeps_data_and_makes_a_backup(self):
+        reset()
+        path = config.DATA_DIR / "m.db"
+        s = Store(path)
+        s.kv_set("a", 1)
+        real = store_mod.MIGRATIONS
+        self.addCleanup(setattr, store_mod, "MIGRATIONS", real)
+        store_mod.MIGRATIONS = real + ["ALTER TABLE kv ADD COLUMN note TEXT;"]
+        s2 = Store(path)
+        self.assertEqual(s2.kv_get("a"), 1)
+        self.assertTrue((config.DATA_DIR / "m.db.v1.bak").exists())
+        store_mod.MIGRATIONS = real
+        with self.assertRaisesRegex(RuntimeError, "newer"):
+            Store(path)
+
+    def test_a_failed_write_leaves_nothing(self):
+        s = reset().pipeline.store
+        with self.assertRaises(sqlite3.Error):
+            with s.db() as c:
+                c.execute("INSERT INTO kv VALUES ('x','1',0)")
+                c.execute("INSERT INTO nowhere VALUES (1)")
+        self.assertIsNone(s.kv_get("x"))
+
+    def test_old_paper_state_still_loads(self):
+        """trader_state.json as the version before 2.0 wrote it."""
+        import json
+        from chronos_trader import trader
+        reset()
+        trader.STATE_PATH.write_text(json.dumps({"balance": 9500, "history": []}))
+        trader.JOURNAL_PATH.write_text(json.dumps([{"outcome": "WIN", "pnl": 5,
+                                                    "close_reason": "TP hit"}]))
+        e = reopen()
+        self.assertEqual(e.broker.balance, 9500)
+        self.assertEqual(e.get_journal()["stats"]["wins"], 1)
+
+
+class Api(unittest.TestCase):
+    """The dashboard's endpoints answer, with nothing invented when empty."""
+
+    def setUp(self):
+        from tests.test_security import client
+        from chronos_trader.core import security
+        self.e = reset()
+        self.c = client(authorization=f"Bearer {security.api_token()}")
+
+    def test_empty_state(self):
+        for path in ("overview", "candidates", "orders", "risk", "study", "alerts",
+                     "intelligence", "analytics", "reconcile", "markets"):
+            r = self.c.get(f"/api/v2/{path}")
+            self.assertEqual(r.status_code, 200, f"{path}: {r.text}")
+        self.assertEqual(self.c.get("/api/v2/analytics").json()["overall"], {"trades": 0})
+        for path in ("status", "market", "analysis", "signals", "journal", "activity", "perf",
+                     "selection", "scoreboard", "logs", "final", "watchlist", "vault",
+                     "backtest", "micro", "reference", "candles/BTCUSDT"):
+            self.assertEqual(self.c.get(f"/api/{path}").status_code, 200, path)
+
+    def test_ticket_and_approval_over_http(self):
+        cid = candidate(self.e).id
+        t = self.c.post(f"/api/v2/candidates/{cid}/ticket", json={}).json()
+        bad = self.c.post(f"/api/v2/orders/{t['id']}/approve", json={"fingerprint": "0" * 32})
+        self.assertEqual(bad.status_code, 409)
+        ok = self.c.post(f"/api/v2/orders/{t['id']}/approve",
+                         json={"fingerprint": t["fingerprint"]})
+        self.assertTrue(ok.json()["ok"], ok.text)
+        self.assertEqual(len(self.c.get("/api/status").json()["open_positions"]), 1)
+        h = self.c.get(f"/api/v2/trace/{t['trace_id']}").json()
+        self.assertGreater(len(h["events"]), 3)
+
+    def test_calculator_never_trades(self):
+        r = self.c.post("/api/v2/size", json={"symbol": "BTCUSDT", "side": "BUY",
+                                              "entry": 100, "stop": 99}).json()
+        self.assertGreater(r["size"]["qty"], 0)
+        self.assertEqual(r["risk"]["verdict"], "PASS", r["risk"]["reasons"])
+        self.assertEqual(self.c.get("/api/v2/orders").json()["orders"], [])
+
+    def test_study_over_http(self):
+        MARKET.set("BTCUSDT", walk(100, 700, "15m", vol=0.003), "15m")
+        r = self.c.post("/api/v2/study", json={"symbol": "BTCUSDT", "bars": 700, "runs": 1000})
+        self.assertEqual(r.status_code, 200, r.text)
+        for _ in range(120):
+            s = self.c.get("/api/v2/study").json()
+            if not s["running"]:
+                break
+            time.sleep(0.25)
+        self.assertEqual(s["error"], "")
+        self.assertIn("expectancy_r", s["result"]["replay"]["metrics"])
+
+
+if __name__ == "__main__":
+    unittest.main()

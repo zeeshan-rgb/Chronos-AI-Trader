@@ -179,19 +179,21 @@ with cc0:
         st.rerun()
 with cc1:
     auto = st.toggle("AUTO-TRADE", value=S["auto_trade"],
-                     help="ON = Chronos places trades himself. OFF = you click.")
+                     help="PAPER trades only. OFF = you approve each trade.")
     if auto != S["auto_trade"]:
-        ENGINE.auto_trade = auto
+        ENGINE.auto_trade = auto and not S.get("killed")
         ENGINE.log(f"Settings updated: auto_trade={auto}")
 with cc2:
     mc = st.slider("MIN CONFIDENCE %", 0, 100, int(S["min_confidence"]), 5,
                    label_visibility="visible")
     if mc != S["min_confidence"]:
-        ENGINE.min_conf = float(mc)
+        ENGINE.update_settings(min_conf=float(mc))
 with cc3:
-    rk = st.slider("RISK / TRADE %", 0.1, 5.0, float(S["risk_pct"]), 0.1)
+    rk_max = config.RISK_LIMITS["max_risk_per_trade_pct"]
+    rk = st.slider("RISK / TRADE %", 0.1, max(0.2, rk_max),
+                   min(float(S["risk_pct"]), rk_max), 0.1)
     if rk != S["risk_pct"]:
-        ENGINE.risk_pct = float(rk)
+        ENGINE.update_settings(risk_pct=float(rk))
 with cc4:
     live = st.toggle("LIVE REFRESH", value=True)
 with cc5:
@@ -234,12 +236,44 @@ if show_vault:
                     updates[key] = val
     if st.button("💾 SAVE ALL CREDENTIALS", type="primary"):
         if updates:
-            vault.write_env(updates)
-            st.toast(f"✅ saved {len(updates)} value(s) to .env", icon="🔐")
-            time.sleep(0.6)
-            st.rerun()
+            try:
+                vault.write_env(updates)
+            except ValueError as e:
+                st.error(str(e))
+            else:
+                st.toast(f"✅ saved {len(updates)} value(s) to .env", icon="🔐")
+                time.sleep(0.6)
+                st.rerun()
         else:
             st.toast("nothing changed", icon="ℹ️")
+
+# ================================================================== #
+#  ORDER TICKET - nothing trades until you approve this exact order
+# ================================================================== #
+if S.get("killed"):
+    st.error(f"TRADING HALTED: {S['killed']}")
+tk = st.session_state.get("ticket")
+if tk:
+    it, sz = tk["intent"], tk["size"]
+    st.warning(f"**Approve this PAPER order?** {it['side']} {it['symbol']} · size "
+               f"{it['qty']:g} · price {fmt(it['price'])} (from {fmt(it['price_low'])} to "
+               f"{fmt(it['price_high'])}) · stop {fmt(it['stop'])} · target "
+               f"{fmt(it['targets'][-1])} · at risk {sz['risk_amount']:.2f} "
+               f"({sz['risk_pct']:.2f}%)")
+    t1, t2, _ = st.columns([1, 1, 4])
+    if t1.button("APPROVE", type="primary", key="tk_yes"):
+        try:
+            done = ENGINE.pipeline.approve(tk["id"], tk["fingerprint"])
+            st.toast("✅ PLACED" if done["ok"] else f"❌ {done['error']}")
+        except Exception as e:
+            st.toast(f"❌ {e}")
+        st.session_state.pop("ticket", None)
+        time.sleep(0.5)
+        st.rerun()
+    if t2.button("DECLINE", key="tk_no"):
+        ENGINE.pipeline.gateway.decline(tk["id"])
+        st.session_state.pop("ticket", None)
+        st.rerun()
 
 # ================================================================== #
 #  FINAL TRADE SETUP - the ONE best trade from all scores
@@ -276,7 +310,7 @@ if fs:
                          type="primary", use_container_width=True):
                 res = ENGINE.place_trade(fs["symbol"], source="final setup click")
                 if res.get("ok"):
-                    st.toast(f"✅ {fs['side']} {fs['symbol']} PLACED", icon="🎯")
+                    st.session_state["ticket"] = res["ticket"]
                 else:
                     st.toast(f"❌ {res.get('error')}", icon="⚠️")
                 time.sleep(0.5)
@@ -357,8 +391,7 @@ else:
                              use_container_width=True):
                     res = ENGINE.place_trade(sig["symbol"], source="manual click")
                     if res.get("ok"):
-                        st.toast(f"✅ {sig['side']} {sig['symbol']} PLACED @ "
-                                 f"{fmt(res['entry'])}", icon="⚡")
+                        st.session_state["ticket"] = res["ticket"]
                     else:
                         st.toast(f"❌ {res.get('error')}", icon="⚠️")
                     time.sleep(0.5)

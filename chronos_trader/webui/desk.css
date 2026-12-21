@@ -1,0 +1,52 @@
+/* The trading desk: extra sections in the terminal's own look. */
+#desknav{display:flex;flex-wrap:wrap;gap:4px;padding:6px 8px 0;align-items:center}
+#desknav button{padding:4px 9px;font-size:10px;letter-spacing:.5px;color:var(--dim2)}
+#desknav button.on{background:#0b2d46;border-color:var(--cyan);color:var(--cyan)}
+#desknav .n{color:var(--gold);margin-left:4px}
+#desknav .right{margin-left:auto;display:flex;gap:6px;align-items:center}
+#mode{font-size:10px;padding:3px 8px;border:1px solid var(--border2);border-radius:3px;color:var(--dim2)}
+#mode.halt{border-color:var(--red);color:var(--red)}
+#desk{padding:8px;display:none;gap:8px;flex-direction:column}
+#desk.on{display:flex}
+body.desk #gridwrap,body.desk #lower{display:none}
+.dk{background:var(--panel);border:1px solid var(--border);border-radius:4px;padding:10px 12px;min-width:0}
+.dk h2{color:#3fa9db;font-size:11px;letter-spacing:2px;text-transform:uppercase;margin-bottom:3px}
+.dk h3{color:var(--dim2);font-size:11px;margin:12px 0 4px}
+.dk p{color:var(--dim2);font-size:11px;margin:4px 0;max-width:110ch}
+.dk .meta{color:var(--dim2);font-size:10px}
+.dk .row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin:8px 0}
+.dk label{font-size:10px;color:var(--dim2);display:flex;flex-direction:column;gap:2px}
+.dk input,.dk select{background:var(--panel2);border:1px solid var(--border2);color:var(--txt);
+  border-radius:3px;padding:5px 6px;font:11px monospace;width:112px}
+.dk button:disabled{opacity:.45;cursor:default}
+.dk :focus-visible,#desknav :focus-visible{outline:2px solid var(--cyan);outline-offset:1px}
+.tw{overflow-x:auto}
+.dk table{width:100%;border-collapse:collapse;font-size:11px}
+.dk th{text-align:left;color:var(--dim2);font-weight:400;font-size:10px;
+  border-bottom:1px solid var(--border2);padding:4px 8px 4px 0;white-space:nowrap}
+.dk td{border-bottom:1px solid #101a2c;padding:5px 8px 5px 0;vertical-align:top}
+.dk .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tiles{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.tile{background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:7px 11px;min-width:116px}
+.tile b{display:block;font-size:16px;color:#e8f1fc}
+.tile span{font-size:10px;color:var(--dim2)}
+.tag{font-size:9.5px;border:1px solid var(--border2);border-radius:2px;padding:1px 5px;white-space:nowrap}
+.tag.good{color:var(--green);border-color:#14563a}.tag.bad{color:var(--red);border-color:#571f2b}
+.tag.amber{color:var(--gold);border-color:#6b5216}.tag.info{color:var(--cyan)}
+.card{border:1px solid var(--border2);border-left:4px solid var(--gold);border-radius:4px;
+  background:var(--panel2);padding:10px 12px;margin:8px 0}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:4px 16px;margin:8px 0;font-size:11px}
+.kv span{color:var(--dim2)}
+.meter{background:#0d1626;height:8px;border-radius:4px;overflow:hidden;min-width:140px}
+.meter i{display:block;height:100%;background:#3987e5;border-radius:4px}
+.meter i.amber{background:var(--gold)}.meter i.bad{background:var(--red)}
+.note{border:1px solid #6b5216;background:#2a2008;color:var(--gold);border-radius:4px;
+  padding:7px 10px;font-size:11px;margin:8px 0}
+.none{color:var(--dim2);font-size:11px;padding:8px 0}
+.dk details{font-size:11px;color:var(--dim2);margin-top:6px}
+.dk summary{cursor:pointer}
+.dk ul{margin:4px 0 4px 18px}
+.chart{position:relative;max-width:860px}
+.chart svg{display:block;width:100%;height:auto}
+.chart .tip{position:absolute;top:4px;background:#0b1424;border:1px solid var(--border2);
+  padding:4px 8px;font-size:10px;pointer-events:none;display:none;white-space:nowrap}
