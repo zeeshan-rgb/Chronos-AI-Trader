@@ -1,8 +1,8 @@
 """
-J.A.R.V.I.S - heavy trading terminal (Streamlit).
+CHRONOS - heavy trading terminal (Streamlit).
 
 Everything on ONE screen, no sidebar:
-  top command bar - balance / equity / controls / jarvis brain
+  top command bar - balance / equity / controls / chronos brain
   SIGNAL DECK     - one-click PLACE buttons, front and center
   live market grid, open positions, AI council, activity feed,
   trade journal, news - all visible like a professional trading floor.
@@ -14,19 +14,19 @@ from datetime import datetime
 
 import streamlit as st
 
-st.set_page_config(page_title="JARVIS TERMINAL", page_icon="📟",
+st.set_page_config(page_title="CHRONOS TERMINAL", page_icon="📟",
                    layout="wide", initial_sidebar_state="collapsed")
 
 
 @st.cache_resource
 def boot_engine():
-    from jarvis_trader import trader
+    from chronos_trader import trader
     trader.ENGINE.start()
     return trader.ENGINE
 
 ENGINE = boot_engine()
 
-from jarvis_trader import config, council, news, indicators, feeds, chart, vault  # noqa: E402
+from chronos_trader import config, council, news, indicators, feeds, chart, vault  # noqa: E402
 import streamlit.components.v1 as components  # noqa: E402
 
 # ================================================================== #
@@ -105,7 +105,7 @@ div.stButton > button[kind="primary"]:hover {background:#20e397; color:#04140b;}
   border:1px solid #16233c; border-radius:3px; padding:8px;
   max-height:250px; overflow-y:auto; line-height:1.55;}
 .f-track{color:#51637f}.f-analyze{color:#37c8f5}.f-signal{color:#f5b83d}
-.f-trade{color:#20e397}.f-jarvis{color:#a78bfa}.f-news{color:#e8853d}.f-skip{color:#b33e4e}
+.f-trade{color:#20e397}.f-chronos{color:#a78bfa}.f-news{color:#e8853d}.f-skip{color:#b33e4e}
 
 /* tables */
 .jrow {font-family:monospace; font-size:11px; border-bottom:1px solid #101a2c;
@@ -137,27 +137,27 @@ JRN = ENGINE.get_journal()
 # ================================================================== #
 #  TOP COMMAND BAR
 # ================================================================== #
-j = S["jarvis"]
+j = S["chronos"]
 eq_delta = S["equity"] - S["balance"]
 open_markets = sum(1 for m in ACT["markets"].values() if m["open"])
 llm = S.get("llm_status", {})
 st.markdown(f"""
 <div class="topbar">
-  <div class="brand">J.A.R.V.I.S <span>TERMINAL</span></div>
+  <div class="brand">CHRONOS <span>TERMINAL</span></div>
   <div class="kpi"><div class="v">${S['balance']:,.2f}</div><div class="l">Balance</div></div>
   <div class="kpi"><div class="v {'pos' if eq_delta>=0 else 'neg'}">${S['equity']:,.2f}</div><div class="l">Equity</div></div>
   <div class="kpi"><div class="v {'pos' if eq_delta>=0 else 'neg'}">{eq_delta:+,.2f}</div><div class="l">Open PnL</div></div>
   <div class="kpi"><div class="v">{len(S['open_positions'])}</div><div class="l">Positions</div></div>
   <div class="kpi"><div class="v" style="color:#f5b83d">{S['signals_waiting']}</div><div class="l">Signals ready</div></div>
   <div class="kpi"><div class="v">{S['signals_scanned']}</div><div class="l">Scanned</div></div>
-  <div class="kpi"><div class="v" style="color:#a78bfa">{j['samples_trained']}</div><div class="l">Jarvis samples</div></div>
+  <div class="kpi"><div class="v" style="color:#a78bfa">{j['samples_trained']}</div><div class="l">Chronos samples</div></div>
   <div class="kpi"><div class="v" style="color:#a78bfa">{str(j['accuracy'])+'%' if j['accuracy'] is not None else '—'}</div><div class="l">Live accuracy</div></div>
   <div class="kpi"><div class="v">{open_markets}/{len(config.WATCHLIST)}</div><div class="l">Markets open</div></div>
   <div class="kpi"><div class="v" style="font-size:11px">{llm.get('gemini','?')} / {llm.get('groq','?')}</div><div class="l">Gemini / Groq</div></div>
 </div>
 """, unsafe_allow_html=True)
 
-# jarvis one-liner + controls row
+# chronos one-liner + controls row
 say_parts = []
 if j["bootstrapping"]:
     say_parts.append("Training my brain on historical data…")
@@ -167,7 +167,7 @@ if S["open_positions"]:
     say_parts.append(f"Managing {len(S['open_positions'])} live position(s).")
 if not say_parts:
     say_parts.append("Scanning all markets for the next setup…")
-st.markdown(f"<div class='jsay'>JARVIS ▸ {' '.join(say_parts)}</div>",
+st.markdown(f"<div class='jsay'>CHRONOS ▸ {' '.join(say_parts)}</div>",
             unsafe_allow_html=True)
 
 cc0, cc1, cc2, cc3, cc4, cc5, cc6 = st.columns([1.7, 1, 1.4, 1.4, 0.9, 0.9, 0.9])
@@ -179,7 +179,7 @@ with cc0:
         st.rerun()
 with cc1:
     auto = st.toggle("AUTO-TRADE", value=S["auto_trade"],
-                     help="ON = Jarvis places trades himself. OFF = you click.")
+                     help="ON = Chronos places trades himself. OFF = you click.")
     if auto != S["auto_trade"]:
         ENGINE.auto_trade = auto
         ENGINE.log(f"Settings updated: auto_trade={auto}")
@@ -329,7 +329,7 @@ st.markdown(f"<div class='tpanel'><div class='hd'><span>⚡ SIGNAL DECK — CLIC
             "</div>", unsafe_allow_html=True)
 
 if not sigs:
-    st.markdown("<div class='small'>Jarvis is hunting… setups appear here the moment "
+    st.markdown("<div class='small'>Chronos is hunting… setups appear here the moment "
                 "he finds them in the live market.</div>", unsafe_allow_html=True)
 else:
     sig_cols = st.columns(3)
@@ -441,7 +441,7 @@ with colM:
         ask = st.button("ASK COUNCIL", use_container_width=True)
     if ask:
         asset = next(a for a in config.WATCHLIST if a["symbol"] == pick)
-        with st.spinner(f"Consulting Jarvis + Gemini + Groq + engines on "
+        with st.spinner(f"Consulting Chronos + Gemini + Groq + engines on "
                         f"{S.get('interval','5m')} candles…"):
             verdict = council.analyze(asset, use_llms=True,
                                       interval=S.get("interval", "5m"))
@@ -455,7 +455,7 @@ with colM:
                     f"<span style='font-size:11px;color:#8ba3c4'>conf {v['confidence']}%"
                     f" · {fmt(a['price'])} · {a['data_source']}</span></div>",
                     unsafe_allow_html=True)
-        names = {"jarvis": "JARVIS", "gemini": "GEMINI", "groq": "GROQ",
+        names = {"chronos": "CHRONOS", "gemini": "GEMINI", "groq": "GROQ",
                  "indicators": "INDIC", "strategies": "STRAT",
                  "patterns": "PATTRN", "news": "NEWS"}
         bar_html = ""
@@ -509,10 +509,10 @@ with colM:
                         f"<b style='color:#f5b83d'>{fmt(ab['D'])}</b></div>",
                         unsafe_allow_html=True)
 
-# ---------- RIGHT: jarvis activity + market hours + news ----------
+# ---------- RIGHT: chronos activity + market hours + news ----------
 with colR:
     c = ACT["counters"]
-    st.markdown(f"<div class='tpanel'><div class='hd'><span>🤖 JARVIS LIVE ACTIVITY</span>"
+    st.markdown(f"<div class='tpanel'><div class='hd'><span>🤖 CHRONOS LIVE ACTIVITY</span>"
                 f"<span>{c['price_ticks']} ticks · {c['council_runs']} scans · "
                 f"{c['llm_calls']} AI calls</span></div></div>", unsafe_allow_html=True)
     feed = ""

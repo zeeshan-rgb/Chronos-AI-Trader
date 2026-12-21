@@ -28,7 +28,7 @@ try:
 except ImportError:
     feedparser = None
 
-UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) JarvisTrader/1.0"}
+UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) ChronosTrader/1.0"}
 TIMEOUT = 8
 
 

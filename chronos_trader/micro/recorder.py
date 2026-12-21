@@ -16,7 +16,7 @@ Snapshots of the full book are written every SNAPSHOT_EVERY seconds so the
 feature builder can reconstruct state from any shard without full history.
 
 Run standalone on your PC (this is the thing that must run for weeks):
-    python -m jarvis_trader.micro.recorder BTCUSDT ETHUSDT
+    python -m chronos_trader.micro.recorder BTCUSDT ETHUSDT
 
 Stop with Ctrl+C. Restart-safe: it re-snapshots on boot. Gaps (laptop asleep)
 are fine - the labeler simply skips windows that span gaps.
@@ -127,7 +127,7 @@ class Recorder:
 
     # ---------------- REST helpers ---------------- #
     def _rest_json(self, url):
-        req = urllib.request.Request(url, headers={"User-Agent": "JarvisMicro/1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "ChronosMicro/1.0"})
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.loads(r.read().decode())
 

@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """
-Export Jarvis's training dataset for fine-tuning our own trading LLM
-(Option C - "jarvis-trading-brain").
+Export Chronos's training dataset for fine-tuning our own trading LLM
+(Option C - "chronos-trading-brain").
 
-Produces training/jarvis_dataset.jsonl in chat-messages format combining:
+Produces training/chronos_dataset.jsonl in chat-messages format combining:
   1. YOUR bot's own trade journal (from SQLite memory - every closed trade
      with regime, votes, confidence and outcome becomes a lesson)
-  2. Jarvis's built-in knowledge base (rules -> instruction Q&A)
+  2. Chronos's built-in knowledge base (rules -> instruction Q&A)
   3. Indicator & strategy reference docs
 
 Run from the repo root:
     python training/export_dataset.py
 
-Then open training/train_jarvis_colab.py in Google Colab (free T4 GPU),
-upload jarvis_dataset.jsonl when prompted, and train.
+Then open training/train_chronos_colab.py in Google Colab (free T4 GPU),
+upload chronos_dataset.jsonl when prompted, and train.
 """
 import json
 import sys
@@ -21,9 +21,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from jarvis_trader import memory, knowledge, indicators  # noqa: E402
+from chronos_trader import memory, knowledge, indicators  # noqa: E402
 
-OUT = Path(__file__).parent / "jarvis_dataset.jsonl"
+OUT = Path(__file__).parent / "chronos_dataset.jsonl"
 
 
 def knowledge_samples():
@@ -84,7 +84,7 @@ def main():
         for s in samples:
             f.write(json.dumps(s, ensure_ascii=False) + "\n")
     print(f"\nWrote {len(samples)} samples -> {OUT}")
-    print("Next: open training/train_jarvis_colab.py in Google Colab (T4), "
+    print("Next: open training/train_chronos_colab.py in Google Colab (T4), "
           "upload this file, run all cells.")
 
 

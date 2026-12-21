@@ -18,7 +18,7 @@ import requests
 
 from . import config
 
-UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) JarvisTrader/1.0"}
+UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) ChronosTrader/1.0"}
 TIMEOUT = 6
 
 _cache = {}          # symbol -> (ts, candles, source)

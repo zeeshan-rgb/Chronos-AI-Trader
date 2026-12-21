@@ -119,7 +119,7 @@ def finbert_sentiment(texts):
 
 
 # ------------------------------------------------------------------ #
-#  Chronos - time-series foundation model forecaster
+#  Amazon Chronos-Bolt - time-series foundation model forecaster
 # ------------------------------------------------------------------ #
 def _load_chronos():
     global _chronos
@@ -154,7 +154,7 @@ def chronos_forecast(closes, horizon=12):
       score      -100..+100 directional vote (expected move vs recent vol)
       prob_up    fraction of forecast mass above the last close
       exp_move   expected % move of the median path at the horizon
-    or None if Chronos is unavailable.
+    or None if Chronos-Bolt is unavailable.
     """
     cp = _load_chronos()
     if not cp:

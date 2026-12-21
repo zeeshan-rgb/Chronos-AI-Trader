@@ -5,5 +5,5 @@ data_store/
 *.db
 *.pkl
 .venv/
-training/jarvis_dataset.jsonl
+training/chronos_dataset.jsonl
 training/orderbook_dataset.jsonl

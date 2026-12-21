@@ -8,7 +8,7 @@ Tables:
   weight_tuning  history of auto-tuned council weights
 
 Thread-safe: one connection per call (SQLite handles file locking).
-DB file: data_store/jarvis_memory.db
+DB file: data_store/chronos_memory.db
 """
 import json
 import sqlite3
@@ -17,7 +17,7 @@ from contextlib import contextmanager
 
 from . import config
 
-DB_PATH = config.DATA_DIR / "jarvis_memory.db"
+DB_PATH = config.DATA_DIR / "chronos_memory.db"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS trades (

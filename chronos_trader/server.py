@@ -4,9 +4,9 @@ FastAPI server: dashboard UI + REST API + MT5/TradingView bridge.
 Endpoints:
   GET  /                     dashboard UI
   GET  /api/market           live quotes for the whole watchlist
-  GET  /api/status           engine + broker + jarvis status
+  GET  /api/status           engine + broker + chronos status
   GET  /api/analysis         latest council verdicts for all assets
-  POST /api/analyze/{symbol} force a full AI-council analysis (asks Gemini+Groq+Jarvis)
+  POST /api/analyze/{symbol} force a full AI-council analysis (asks Gemini+Groq+Chronos)
   GET  /api/news             latest scraped headlines + economic calendar
   GET  /api/logs             engine logs
   POST /api/close/{pid}      manually close a paper position
@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
 
 from . import config, council, news, trader, feeds, vault
 
-app = FastAPI(title="Jarvis Trader")
+app = FastAPI(title="Chronos Trader")
 ENGINE = trader.ENGINE
 WEBUI = Path(__file__).parent / "webui" / "index.html"
 
@@ -174,15 +174,15 @@ def api_micro_train(symbol: str):
 
     def _run():
         try:
-            ENGINE.act("jarvis", f"MICRO: building features for {symbol}...")
+            ENGINE.act("chronos", f"MICRO: building features for {symbol}...")
             microfeatures.build(symbol, log=ENGINE.log)
-            ENGINE.act("jarvis", f"MICRO: triple-barrier labeling {symbol}...")
+            ENGINE.act("chronos", f"MICRO: triple-barrier labeling {symbol}...")
             labeler.label(symbol, log=ENGINE.log)
-            ENGINE.act("jarvis", f"MICRO: training LightGBM for {symbol} "
+            ENGINE.act("chronos", f"MICRO: training LightGBM for {symbol} "
                        "(walk-forward + hard examples)...")
             b = train_micro.train(symbol, log=ENGINE.log)
             if b:
-                ENGINE.act("jarvis", f"MICRO model trained for {symbol}: "
+                ENGINE.act("chronos", f"MICRO model trained for {symbol}: "
                            f"{b['n_rows']} rows - now voting in SHADOW mode")
         except Exception as e:
             ENGINE.log(f"MICRO train error {symbol}: {e}")
@@ -224,10 +224,10 @@ def api_perf(mode: str):
         return JSONResponse({"error": "mode must be eco|balanced|max"},
                             status_code=400)
     config.PERF.update(presets[mode])
-    import jarvis_trader.config as _c
+    import chronos_trader.config as _c
     _c.PERF_MODE = mode
     try:
-        import jarvis_trader.feeds as _f
+        import chronos_trader.feeds as _f
         _f.CACHE_TTL = presets[mode]["cache_ttl"]
     except Exception:
         pass
@@ -243,7 +243,7 @@ def api_perf(mode: str):
 
 @app.get("/api/perf")
 def api_perf_get():
-    import jarvis_trader.config as _c
+    import chronos_trader.config as _c
     return {"mode": _c.PERF_MODE, "perf": dict(config.PERF)}
 
 
@@ -300,7 +300,7 @@ async def api_backtest(req: Request):
                 backtest.apply_tuned_weights(summary["tuned_weights"])
                 ENGINE.log(f"SELF-HEAL: council weights tuned from backtest "
                            f"{summary['run_id']}: {summary['tuned_weights']}")
-                ENGINE.act("jarvis", "self-healing: council weights re-tuned "
+                ENGINE.act("chronos", "self-healing: council weights re-tuned "
                            "from backtest evidence")
             _backtest_state["last"] = summary
         except Exception as e:
@@ -430,7 +430,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>JARVIS TRADER</title>
+<title>CHRONOS TRADER</title>
 <style>
 :root{
   --bg:#06090f; --panel:#0c1220; --panel2:#101a2e; --border:#1c2a44;
@@ -488,14 +488,14 @@ input[type=number]{background:var(--panel2);border:1px solid var(--border);color
 <body>
 <div class="flex" style="justify-content:space-between">
   <div>
-    <h1>J.A.R.V.I.S <span>TRADER</span></h1>
-    <div class="sub">AI Council: Jarvis ML &bull; Gemini &bull; Groq &bull; Indicators &bull; Strategies &bull; News &mdash; auto trades with TP/SL</div>
+    <h1>CHRONOS <span>TRADER</span></h1>
+    <div class="sub">AI Council: Chronos ML &bull; Gemini &bull; Groq &bull; Indicators &bull; Strategies &bull; News &mdash; auto trades with TP/SL</div>
   </div>
   <div class="panel" style="padding:8px 14px">
     <span class="stat"><div class="v" id="balance">--</div><div class="l">Balance</div></span>
     <span class="stat"><div class="v" id="equity">--</div><div class="l">Equity</div></span>
-    <span class="stat"><div class="v" id="jarvisAcc">--</div><div class="l">Jarvis Acc.</div></span>
-    <span class="stat"><div class="v" id="jarvisN">--</div><div class="l">Samples</div></span>
+    <span class="stat"><div class="v" id="chronosAcc">--</div><div class="l">Chronos Acc.</div></span>
+    <span class="stat"><div class="v" id="chronosN">--</div><div class="l">Samples</div></span>
   </div>
 </div>
 <div class="sim-warn" id="simWarn">&#9888; Some feeds are SIMULATED (real market APIs unreachable from this sandbox). Run locally for true live data.</div>
@@ -525,7 +525,7 @@ input[type=number]{background:var(--panel2);border:1px solid var(--border);color
   <div class="panel">
     <h2>AI Council &mdash; <span id="selName" style="color:var(--cyan)">select an asset</span>
       <button class="btn primary" onclick="askCouncil()" id="askBtn">ASK THE COUNCIL</button></h2>
-    <div id="councilBody"><div class="sub">Click an asset on the left, then press ASK THE COUNCIL to query Jarvis + Gemini + Groq + indicators + strategies + news in detail.</div></div>
+    <div id="councilBody"><div class="sub">Click an asset on the left, then press ASK THE COUNCIL to query Chronos + Gemini + Groq + indicators + strategies + news in detail.</div></div>
   </div>
 
   <!-- RIGHT: signals + positions + news -->
@@ -585,9 +585,9 @@ function renderCouncil(a){
   const v=a.verdict;
   const col=v.direction==='UP'?'var(--green)':'var(--red)';
   const m=a.members||{};
-  const names={indicators:'INDICATORS',strategies:'STRATEGIES',patterns:'PATTERNS',news:'NEWS',jarvis:'JARVIS ML',gemini:'GEMINI',groq:'GROQ'};
+  const names={indicators:'INDICATORS',strategies:'STRATEGIES',patterns:'PATTERNS',news:'NEWS',chronos:'CHRONOS ML',gemini:'GEMINI',groq:'GROQ'};
   let bars='';
-  for(const k of ['jarvis','gemini','groq','indicators','strategies','patterns','news']){
+  for(const k of ['chronos','gemini','groq','indicators','strategies','patterns','news']){
     if(m[k])bars+=memberBar(names[k],m[k].score,m[k].detail);
   }
   let patHtml='';
@@ -630,8 +630,8 @@ function renderCouncil(a){
     <table class="plan"><tr><th>Entry</th><th>Take Profit</th><th>Stop Loss</th><th>R:R</th></tr>
     <tr><td>${fmt(p.entry)}</td><td class="up">${fmt(p.tp)}</td><td class="down">${fmt(p.sl)}</td><td>${p.rr}:1</td></tr></table>
     <div class="sub" style="margin-top:3px">TP from: ${p.tp_source||'ATR x2R'}</div>
-    <div class="sub" style="margin-top:6px">Jarvis: ${m.jarvis?.detail?.samples_trained??'--'} samples trained,
-      ${m.jarvis?.detail?.live_feedback??0} live feedbacks${m.jarvis?.detail?.accuracy?(', accuracy '+m.jarvis.detail.accuracy+'%'):''}</div>`;
+    <div class="sub" style="margin-top:6px">Chronos: ${m.chronos?.detail?.samples_trained??'--'} samples trained,
+      ${m.chronos?.detail?.live_feedback??0} live feedbacks${m.chronos?.detail?.accuracy?(', accuracy '+m.chronos.detail.accuracy+'%'):''}</div>`;
 }
 
 async function askCouncil(){
@@ -685,8 +685,8 @@ async function refreshStatus(){
   $('balance').textContent='$'+fmt(s.balance,2);
   $('equity').textContent='$'+fmt(s.equity,2);
   $('equity').style.color=s.equity>=s.balance?'var(--green)':'var(--red)';
-  $('jarvisAcc').textContent=s.jarvis.accuracy!=null?s.jarvis.accuracy+'%':(s.jarvis.bootstrapping?'training...':'--');
-  $('jarvisN').textContent=s.jarvis.samples_trained+(s.jarvis.pending_predictions?(' (+'+s.jarvis.pending_predictions+' live)'):'');
+  $('chronosAcc').textContent=s.chronos.accuracy!=null?s.chronos.accuracy+'%':(s.chronos.bootstrapping?'training...':'--');
+  $('chronosN').textContent=s.chronos.samples_trained+(s.chronos.pending_predictions?(' (+'+s.chronos.pending_predictions+' live)'):'');
   if(document.activeElement.tagName!=='INPUT'){
     $('autoTrade').checked=s.auto_trade;$('minConf').value=s.min_confidence;$('riskPct').value=s.risk_pct;
   }
@@ -770,7 +770,7 @@ async function refreshJournal(){
 }
 function toggleJrn(id){const r=document.getElementById('jrn-'+id);if(r)r.style.display=r.style.display==='none'?'':'none';}
 
-const KIND_COLORS={track:'#5f7290',analyze:'var(--cyan)',signal:'var(--gold)',trade:'var(--green)',jarvis:'var(--purple)',news:'#e8853d',skip:'#e05555'};
+const KIND_COLORS={track:'#5f7290',analyze:'var(--cyan)',signal:'var(--gold)',trade:'var(--green)',chronos:'var(--purple)',news:'#e8853d',skip:'#e05555'};
 async function refreshActivity(){
   const d=await jget('/api/activity');
   const c=d.counters;

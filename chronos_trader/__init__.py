@@ -1,5 +1,5 @@
 """
-JARVIS TRADER - AI-powered multi-market trading bot.
+CHRONOS TRADER - AI-powered multi-market trading bot.
 
 Modules:
   config      - environment / settings
@@ -7,9 +7,9 @@ Modules:
   news        - open-source news scraping + sentiment
   indicators  - technical indicators (RSI, MACD, EMA, BB, ATR, ADX, Stoch, VWAP...)
   strategies  - rule-based strategies producing directional scores
-  knowledge   - Jarvis's built-in trading knowledge base
-  jarvis      - Jarvis ML brain (online self-training on trade outcomes)
-  council     - AI council (Jarvis + Gemini + Groq + indicators + strategies + news)
+  knowledge   - Chronos's built-in trading knowledge base
+  chronos_brain - Chronos ML brain (online self-training on trade outcomes)
+  council     - AI council (Chronos + Gemini + Groq + indicators + strategies + news)
   trader      - execution engine: auto entries, auto TP/SL, trailing, paper broker
   server      - FastAPI dashboard + REST API + TradingView/MT5 bridge endpoints
 """

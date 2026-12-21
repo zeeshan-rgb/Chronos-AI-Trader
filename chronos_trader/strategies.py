@@ -1,7 +1,7 @@
 """
 Rule-based trading strategies. Each returns a dict:
   {"name", "score" (-100..+100), "reason"}
-The council aggregates these together with indicators, news, Jarvis, Gemini, Groq.
+The council aggregates these together with indicators, news, Chronos, Gemini, Groq.
 """
 from . import indicators as ind
 

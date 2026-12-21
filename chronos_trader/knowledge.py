@@ -1,11 +1,11 @@
 """
-Jarvis's built-in trading knowledge base.
+Chronos's built-in trading knowledge base.
 
 This is the "full knowledge about trading, stocks, market movements,
-indicators and strategies" that Jarvis boots with, before any online
+indicators and strategies" that Chronos boots with, before any online
 self-training happens. It is used two ways:
   1. Injected into the Gemini/Groq prompts as expert context.
-  2. Encoded as prior rules inside the Jarvis ML brain feature builder.
+  2. Encoded as prior rules inside the Chronos ML brain feature builder.
 """
 
 KNOWLEDGE = {

@@ -1,27 +1,27 @@
 # %% [markdown]
-# # 🧠 Train JARVIS-TRADING-BRAIN on free Colab T4
+# # 🧠 Train CHRONOS-TRADING-BRAIN on free Colab T4
 #
 # Fine-tunes a small chat LLM (Qwen2.5-3B-Instruct by default - trains fast
 # on T4 AND runs on your laptop CPU afterwards via Ollama) on:
-#   1. jarvis_dataset.jsonl  <- YOUR bot's own trade journal + knowledge base
+#   1. chronos_dataset.jsonl  <- YOUR bot's own trade journal + knowledge base
 #      (create it first:  python training/export_dataset.py)
 #   2. Public HF trading datasets (same ones the gemma-trading-brain used)
 #
 # HOW TO RUN (Google Colab, free):
 #   1. colab.research.google.com -> New notebook -> Runtime > Change type > T4 GPU
-#   2. File > Upload: this file's cells (or paste them), plus jarvis_dataset.jsonl
-#   3. Run all. ~1-2h. The LoRA adapter saves to ./jarvis-trading-brain-lora
+#   2. File > Upload: this file's cells (or paste them), plus chronos_dataset.jsonl
+#   3. Run all. ~1-2h. The LoRA adapter saves to ./chronos-trading-brain-lora
 #      and optionally pushes to your HF account.
 #   4. To run the result on YOUR LAPTOP CPU: merge + convert to GGUF (last
-#      cell) -> `ollama create jarvis-brain -f Modelfile` -> serves locally.
+#      cell) -> `ollama create chronos-brain -f Modelfile` -> serves locally.
 
 # %% Install
 # !pip -q install transformers trl peft accelerate bitsandbytes datasets
 
 # %% Config
 BASE_MODEL = "Qwen/Qwen2.5-3B-Instruct"   # small = trains fast + runs on CPU later
-OUTPUT_DIR = "./jarvis-trading-brain-lora"
-HUB_MODEL_ID = ""                          # e.g. "yourname/jarvis-trading-brain" ('' = don't push)
+OUTPUT_DIR = "./chronos-trading-brain-lora"
+HUB_MODEL_ID = ""                          # e.g. "yourname/chronos-trading-brain" ('' = don't push)
 MAX_SEQ = 1024
 EPOCHS = 2
 LR = 2e-4
@@ -33,13 +33,13 @@ from datasets import load_dataset, Dataset, concatenate_datasets
 
 parts = []
 
-# 1) YOUR bot's own dataset (journal + knowledge) - upload jarvis_dataset.jsonl
-if os.path.exists("jarvis_dataset.jsonl"):
-    rows = [json.loads(l) for l in open("jarvis_dataset.jsonl", encoding="utf-8")]
+# 1) YOUR bot's own dataset (journal + knowledge) - upload chronos_dataset.jsonl
+if os.path.exists("chronos_dataset.jsonl"):
+    rows = [json.loads(l) for l in open("chronos_dataset.jsonl", encoding="utf-8")]
     parts.append(Dataset.from_list(rows))
-    print(f"jarvis_dataset.jsonl: {len(rows)} samples (YOUR bot's experience)")
+    print(f"chronos_dataset.jsonl: {len(rows)} samples (YOUR bot's experience)")
 else:
-    print("! jarvis_dataset.jsonl not found - upload it (export_dataset.py makes it)")
+    print("! chronos_dataset.jsonl not found - upload it (export_dataset.py makes it)")
 
 # 2) Public trading datasets (best-effort; skips any that fail)
 def alpaca(ex):
@@ -116,8 +116,8 @@ print("DONE ->", OUTPUT_DIR)
 # !pip -q install llama-cpp-python  # or use llama.cpp's convert scripts:
 # 1. merge LoRA:   from peft import AutoPeftModelForCausalLM
 #    m = AutoPeftModelForCausalLM.from_pretrained(OUTPUT_DIR); m = m.merge_and_unload()
-#    m.save_pretrained("./jarvis-merged"); tok.save_pretrained("./jarvis-merged")
-# 2. convert to GGUF with llama.cpp:  python convert_hf_to_gguf.py ./jarvis-merged
-# 3. quantize: ./llama-quantize jarvis.gguf jarvis-q4.gguf Q4_K_M
-# 4. on your laptop:  ollama create jarvis-brain -f Modelfile   (FROM ./jarvis-q4.gguf)
+#    m.save_pretrained("./chronos-merged"); tok.save_pretrained("./chronos-merged")
+# 2. convert to GGUF with llama.cpp:  python convert_hf_to_gguf.py ./chronos-merged
+# 3. quantize: ./llama-quantize chronos.gguf chronos-q4.gguf Q4_K_M
+# 4. on your laptop:  ollama create chronos-brain -f Modelfile   (FROM ./chronos-q4.gguf)
 # 5. then set TRADING_BRAIN_URL=http://localhost:11434 in the bot vault

@@ -4,12 +4,12 @@ QWEN ORDER-BOOK BRAIN - live inference for the fine-tuned Qwen model.
 After training on Colab (training/train_qwen_orderbook.py) and exporting to
 GGUF, run it locally on your laptop:
 
-    ollama create micro-jarvis -f Modelfile     # FROM ./qob-q4.gguf
+    ollama create micro-chronos -f Modelfile     # FROM ./qob-q4.gguf
     ollama serve                                # (usually auto-running)
 
 Then in the bot vault / .env:
     TRADING_BRAIN_URL=http://localhost:11434
-    TRADING_BRAIN_MODEL=micro-jarvis
+    TRADING_BRAIN_MODEL=micro-chronos
 
 The council gains a QWEN-MICRO member: it renders the live order-book state
 (from the in-process recorder) into the same text format used in training,
@@ -27,7 +27,7 @@ from .. import config  # noqa: F401  (kept for parity/future settings)
 
 def _cfg():
     return (os.getenv("TRADING_BRAIN_URL", "").rstrip("/"),
-            os.getenv("TRADING_BRAIN_MODEL", "micro-jarvis"))
+            os.getenv("TRADING_BRAIN_MODEL", "micro-chronos"))
 
 
 def available():
@@ -42,7 +42,7 @@ def available():
 
 
 SYSTEM = (
-    "You are MICRO-JARVIS, a market-microstructure trading model. "
+    "You are MICRO-CHRONOS, a market-microstructure trading model. "
     "You receive order-book and trade-flow evidence for one moment in time. "
     "Decide BUY, SELL or NO TRADE. Reply ONLY in this exact format:\n"
     "SIGNAL: <BUY|SELL|NO TRADE>\nENTRY: <price or ->\nTP: <price or ->\n"

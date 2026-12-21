@@ -73,7 +73,7 @@ def chart_html(symbol, candles, positions=None, journal=None, plan=None,
 #hdr{{position:absolute;z-index:5;top:8px;left:12px;font-family:monospace;
  color:#cfe1f5;font-size:13px;font-weight:700;letter-spacing:1px}}
 #hdr span{{color:#51637f;font-size:10px}}</style></head>
-<body><div id="wrap"><div id="hdr">{symbol} <span>· {interval} · JARVIS live chart
+<body><div id="wrap"><div id="hdr">{symbol} <span>· {interval} · CHRONOS live chart
  · trades drawn on chart</span></div><div id="chart"></div></div>
 <script>
 const chart = LightweightCharts.createChart(document.getElementById('chart'), {{

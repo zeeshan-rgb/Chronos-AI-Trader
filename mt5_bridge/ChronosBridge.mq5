@@ -1,8 +1,8 @@
 //+------------------------------------------------------------------+
-//| JarvisBridge.mq5 - executes Jarvis Trader signals inside MT5     |
+//| ChronosBridge.mq5 - executes Chronos Trader signals inside MT5     |
 //|                                                                  |
 //| SETUP (on your Windows machine running MetaTrader 5):            |
-//| 1. Run the Jarvis Trader bot (python run.py) on the same machine |
+//| 1. Run the Chronos Trader bot (python run.py) on the same machine |
 //|    or a machine MT5 can reach, note the URL (e.g. 127.0.0.1:8000)|
 //| 2. In MT5: Tools > Options > Expert Advisors >                   |
 //|    check "Allow WebRequest for listed URL" and add:              |
@@ -14,14 +14,14 @@
 //+------------------------------------------------------------------+
 #property strict
 
-input string JarvisURL   = "http://127.0.0.1:8000";
+input string ChronosURL   = "http://127.0.0.1:8000";
 input int    PollSeconds = 5;
 input double LotCap      = 0.50;   // max lot size safety cap
 input bool   EnableLive  = false;  // MUST be set true to actually trade
 
 datetime lastPoll = 0;
 
-// Map Jarvis symbols to your broker's MT5 symbol names here:
+// Map Chronos symbols to your broker's MT5 symbol names here:
 string MapSymbol(string s)
   {
    if(s=="XAUUSD") return "XAUUSD";
@@ -66,7 +66,7 @@ string JField(string json, string key)
 
 void OnTimer()
   {
-   string body = GetJson(JarvisURL + "/mt5/commands");
+   string body = GetJson(ChronosURL + "/mt5/commands");
    if(body=="" || StringFind(body,"\"commands\": []")>=0 || StringFind(body,"\"commands\":[]")>=0)
       return;
 
@@ -84,7 +84,7 @@ void OnTimer()
       double conf   = StringToDouble(JField(chunk, "confidence"));
       pos += 8;
 
-      if(!EnableLive){ Print("Jarvis signal (dry-run): ",side," ",symbol," TP=",tp," SL=",sl," conf=",conf); continue; }
+      if(!EnableLive){ Print("Chronos signal (dry-run): ",side," ",symbol," TP=",tp," SL=",sl," conf=",conf); continue; }
       if(symbol=="" || (side!="BUY" && side!="SELL")) continue;
 
       double lot = MathMin(LotCap, 0.01 * MathMax(1.0, conf/20.0));
@@ -100,10 +100,10 @@ void OnTimer()
       req.tp       = NormalizeDouble(tp, (int)SymbolInfoInteger(symbol,SYMBOL_DIGITS));
       req.deviation= 20;
       req.magic    = 20260815;
-      req.comment  = "JarvisTrader";
+      req.comment  = "ChronosTrader";
       if(!OrderSend(req,res))
          Print("OrderSend failed: ", res.retcode);
       else
-         Print("Jarvis LIVE order: ", side, " ", symbol, " lot=", lot);
+         Print("Chronos LIVE order: ", side, " ", symbol, " lot=", lot);
      }
   }

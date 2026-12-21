@@ -26,7 +26,7 @@ ONLY from information available at that instant (spec sections 6-15):
   oi_change_5m                open-interest drift
 
 Output: data_store/micro/<SYMBOL>_features.jsonl  (one row per sample)
-Run:    python -m jarvis_trader.micro.microfeatures BTCUSDT
+Run:    python -m chronos_trader.micro.microfeatures BTCUSDT
 """
 import json
 import math

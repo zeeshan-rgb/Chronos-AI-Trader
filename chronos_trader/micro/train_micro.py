@@ -10,7 +10,7 @@ MICRO MODEL TRAINER (spec sections 20-28).
   - saves model + calibrators + feature list + metrics to
     data_store/micro/<SYMBOL>_model.pkl
 
-Run:  python -m jarvis_trader.micro.train_micro BTCUSDT --rounds 3
+Run:  python -m chronos_trader.micro.train_micro BTCUSDT --rounds 3
 """
 import json
 import pickle
