@@ -30,7 +30,7 @@ td a,p a{color:var(--cyan)}
 <p class="lead">Chronos watches markets, finds possible trades, checks the risk and practises with pretend
 money. It is a learning tool. It does not promise a profit.</p>
 <nav><a href="#day">Each day</a><a href="#words">Words</a><a href="#top">Top numbers</a>
-<a href="#set">Settings</a><a href="#tabs">Every screen</a><a href="#setups">13 setups</a><a href="#names">Market names</a><a href="#story">One trade</a><a href="#care">Be careful</a></nav>
+<a href="#set">Settings</a><a href="#tabs">Every screen</a><a href="#setups">13 setups</a><a href="#names">Market names</a><a href="#story">One trade</a><a href="#mt5">MT5 demo</a><a href="#care">Be careful</a></nav>
 
 <h2 id="day">What to do each day</h2>
 <ol>
@@ -402,6 +402,21 @@ money. It is a learning tool. It does not promise a profit.</p>
 </div>
 <p><b>Blocked is not an error.</b> It means a safety rule said no, for example because the possible profit was too
 small for the risk.</p>
+
+<h2 id="mt5">MT5 demo run</h2>
+<p>This checks that Chronos and MetaTrader 5 work together: orders, stops, targets and matching positions. It uses
+practice money. Only orders you approve go to MT5; automatic trades stay on paper.</p>
+<ol>
+<li>Keep <b>MetaTrader 5</b> open next to Chronos, with <b>ChronosBridge</b> on one chart and <b>Algo Trading</b> on.</li>
+<li>A few times a day, open <b>Exit Planner</b>. Pick a <b>currency pair</b> from <b>Confirmed setup</b>, for example EURUSD or CADCHF.
+Shares do not work with MT5 here.</li>
+<li>Set <b>Send to</b> to <b>MT5 demo</b> and click <b>Prepare order</b>. If it is blocked for <b>reward to risk</b>, type <b>2</b> in
+<b>Target in R</b> and prepare it again.</li>
+<li>In <b>Order Approval</b>, check it says <b>PASS</b>, then click <b>Approve this order</b> within 3 minutes.</li>
+<li>Look at MT5's <b>Trade</b> tab: the position appears with its stop and target. MT5 closes it at one of them.</li>
+</ol>
+<p>Every order is cut to 0.10 lots in MT5. "no fresh price" or "price left the approved band" means the bridge said no
+because the price was not right at that moment; try another setup. The Monday review counts these trades.</p>
 
 <h2 id="care">Be careful</h2>
 <ul>
