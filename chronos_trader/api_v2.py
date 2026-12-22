@@ -10,7 +10,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import config, feeds, market_hours, trader
+from . import config, data_health, feeds, market_hours, trader
 from .core import marketdata, risk as risk_mod, scanner, sizing
 from .core.gateway import Refused
 from .core.instruments import asset_of, fx_to_account, spec_for
@@ -340,6 +340,13 @@ def analytics():
     return pipe().analytics() | {"balance": round(ENGINE.broker.balance, 2),
                                  "equity": round(ENGINE.broker.equity, 2),
                                  "start_balance": config.PAPER_START_BALANCE}
+
+
+@router.get("/data_health")
+def data_health_report():
+    """How each price source is doing and what is wrong with each series.
+    For information: nothing here changes a trade."""
+    return data_health.HEALTH.report()
 
 
 # ---------------------------------------------------------------- safety

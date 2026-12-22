@@ -3,6 +3,15 @@
 Newest first. Commits are on `main` at
 https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
+## 2026-12-23
+
+- Evolution Phase E2: `data_health.py` reports repeated, missing, damaged and
+  late candles and keeps a health record per price source (success, speed, last
+  error; daily totals for 7 days). New Data Health screen and
+  `GET /api/v2/data_health`. Price sources now sit behind one `Provider`
+  interface in `feeds.py`, in the same order as before. Studies record the
+  quality of their candles. Reports only: no trade rule changed.
+
 ## 2026-12-22
 
 - Evolution Phase E1: `core/research.py` (repeatable studies, experiment

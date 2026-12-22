@@ -16,7 +16,7 @@ import threading
 import time
 import uuid
 
-from . import config, feeds, council, chronos_brain, llm, news, market_hours
+from . import config, data_health, feeds, council, chronos_brain, llm, news, market_hours
 from .core import exits, marketdata
 from .core.instruments import asset_of, spec_for
 from .core.pipeline import Pipeline
@@ -251,6 +251,7 @@ class TradingEngine:
                 setattr(self, k, v)
             elif k == "interval" and v in feeds.VALID_INTERVALS:
                 self.interval = v           # Bot TF survives a restart
+        data_health.HEALTH.load(self.pipeline.store)
         if self.broker.positions:
             self.log(f"{len(self.broker.positions)} open paper position(s) restored")
 
@@ -438,6 +439,10 @@ class TradingEngine:
                          f"prices ({open_n}/{len(config.WATCHLIST)} markets open, "
                          f"closed markets not scanned), managing "
                          f"{len(self.broker.positions)} positions")
+            try:
+                data_health.HEALTH.save(self.pipeline.store)
+            except Exception as e:
+                self.log(f"data health not saved: {type(e).__name__}")
             time.sleep(config.PERF["price_sleep"])
 
     def _manage_positions(self, symbol, price, candles):

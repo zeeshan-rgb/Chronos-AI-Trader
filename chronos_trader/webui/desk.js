@@ -362,6 +362,26 @@ const S = {
       <p>${c.why}${c.ci95 ? `. Brier gain ${c.improvement} (95% range ${c.ci95[0]} to ${c.ci95[1]})` : ''}</p>
       ${c.can_promote ? btn('Promote challenger', 'promote', '', 'primary') : ''}`; } },
 
+  data: { name: 'Data Health', every: 10000,
+    top: () => h`<h2>Data Health</h2><p>How well each price source is working and what is wrong with the prices it sent.
+      This screen only reports. It does not block or change trades.</p>`,
+    load: () => api('data_health'),
+    view: d => h`<div class="tiles">${tile('price series checked', d.series.length)}${tile('to check', d.to_check)}</div>
+      <h3>Price sources, last 7 days of use</h3>${table(d.sources, [['Source', s => h`<b>${s.source}</b>`],
+        ['Worked', s => pct(s.success, 1), 1], ['Answers', s => num(s.answers, 0), 1], ['Failures', s => num(s.failures, 0), 1],
+        ['Usual time', s => s.typical_ms == null ? '--' : num(s.typical_ms, 0) + ' ms', 1],
+        ['Slow time', s => s.slow_ms == null ? '--' : num(s.slow_ms, 0) + ' ms', 1],
+        ['Last worked', s => ago(s.last_ok)],
+        ['Last error', s => s.last_error ? h`${s.last_error}<div class="meta">${ago(s.last_error_at)}</div>` : '--'],
+        ['Now', s => s.failures_in_a_row >= 3 ? tag('failing', 'bad') : s.failures_in_a_row ? tag('last try failed', 'amber') : tag('ok', 'good')]],
+        'No prices have been downloaded yet.')}
+      <h3>Price series, last 24 hours</h3>${table(d.series, [['Market', s => h`<b>${s.symbol}</b> ${s.interval}<div class="meta">${s.source}, ${ago(s.checked)}</div>`],
+        ['Candles', s => s.candles, 1], ['Missing', s => s.missing, 1], ['Maybe missing', s => s.maybe_missing, 1],
+        ['Repeated', s => s.conflicting ? h`${s.duplicates} (${s.conflicting} disagree)` : s.duplicates, 1],
+        ['Damaged', s => s.damaged, 1], ['Wrong order', s => s.out_of_order, 1], ['Off schedule', s => s.off_schedule, 1],
+        ['Late by', s => s.late_sec == null ? '--' : num(s.late_sec / 60, 0) + ' min', 1],
+        ['', s => s.status === 'ok' ? tag('ok', 'good') : tag('check', 'amber')]], 'No price series has been checked yet.')}` },
+
   portfolio: { name: 'Portfolio Performance', every: 10000,
     top: () => h`<h2>Portfolio Performance</h2><p>The paper account.</p>`,
     load: async () => [await api('analytics'), await (await fetch('/api/status')).json()],

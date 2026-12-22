@@ -39,7 +39,7 @@ from statistics import NormalDist
 
 import numpy as np
 
-from .. import config
+from .. import config, data_health
 from . import timemachine as tm
 from .contracts import new_id
 from .instruments import asset_of, spec_for
@@ -281,7 +281,10 @@ def run_study(symbols=None, intervals=("1h",), bars=3000, *, name="", seed=1,
             for s in sorted({t["strategy"] for t in found}):
                 mine += tm.one_at_a_time(found, {s})     # one open trade per market and setup
             trades += [_trade_row(asset, iv, t) for t in mine]
-            used.append(meta | {"costs": _costs(asset)})
+            quality = data_health.inspect(asset, rows, STEP[iv], now=rows[-1]["t"] + STEP[iv])
+            used.append(meta | {"costs": _costs(asset), "quality": {
+                k: quality[k] for k in ("duplicates", "conflicting", "damaged", "off_schedule",
+                                        "missing", "maybe_missing")}})
             progress(f"{iv} {sym}: {len(rows)} candles from {source}, {len(mine)} trades")
 
     hyps = []

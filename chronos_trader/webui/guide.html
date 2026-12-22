@@ -83,7 +83,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 
 <h2 id="tabs">Every screen, explained</h2>
 <p>Pick the screen you are looking at. You do not need to read them all.</p>
-<nav aria-label="Screens"><a href="#terminal">Terminal</a><a href="#scanner">Market Scanner</a><a href="#candidates">Trade Candidates</a><a href="#entry">Entry Monitor</a><a href="#exit">Exit Planner</a><a href="#time">Time Machine</a><a href="#risk">Risk Dashboard</a><a href="#size">Position Sizing</a><a href="#approval">Order Approval</a><a href="#history">History</a><a href="#execution">Execution Monitor</a><a href="#alerts">Intelligent Alerts</a><a href="#strategies">Strategy Analytics</a><a href="#council">AI Council Intelligence</a><a href="#portfolio">Portfolio Performance</a><a href="#journal">Trade Journal</a></nav>
+<nav aria-label="Screens"><a href="#terminal">Terminal</a><a href="#scanner">Market Scanner</a><a href="#candidates">Trade Candidates</a><a href="#entry">Entry Monitor</a><a href="#exit">Exit Planner</a><a href="#time">Time Machine</a><a href="#risk">Risk Dashboard</a><a href="#size">Position Sizing</a><a href="#approval">Order Approval</a><a href="#history">History</a><a href="#execution">Execution Monitor</a><a href="#alerts">Intelligent Alerts</a><a href="#strategies">Strategy Analytics</a><a href="#council">AI Council Intelligence</a><a href="#data">Data Health</a><a href="#portfolio">Portfolio Performance</a><a href="#journal">Trade Journal</a></nav>
 <p><b>Halt trading</b>, at the top right, is the emergency brake. It stops new trades. Open trades keep their stops and targets.</p>
 <h3 id="terminal">Terminal: the main screen</h3>
 <p>Charts are at the top. Below them are three columns.</p>
@@ -325,6 +325,21 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>too few</td><td>Fewer than 100 guesses. Do not trust the numbers yet.</td></tr>
 </table></div>
 <div class="box"><b>Example.</b> Groq shows 100% right, but from one guess. One lucky coin toss is also 100%.</div>
+<h3 id="data">Data Health: are the prices good?</h3>
+<p>This screen only reports. It never blocks or changes a trade. Old, made-up or badly damaged prices are blocked by a separate check before every trade.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Worked</td><td>How often this price source answered properly, over the last 7 days it was used.</td></tr>
+<tr><td>Usual time / Slow time</td><td>How long an answer normally takes, and how long the slowest 5% take or more. 1,000 ms is one second.</td></tr>
+<tr><td>Last error</td><td>What went wrong last time. "HTTP 429" means too many requests. Chronos then tries the next source, if there is one.</td></tr>
+<tr><td>failing</td><td>The last three tries or more all failed.</td></tr>
+<tr><td>Missing</td><td>Candles that should be there but are not. Times when the market was closed do not count.</td></tr>
+<tr><td>Maybe missing</td><td>The same, but it could be a holiday or a quiet hour. This is common for currencies on Sunday evening and does not mean something is wrong.</td></tr>
+<tr><td>Repeated</td><td>The same candle sent twice. "Disagree" means the two copies had different prices.</td></tr>
+<tr><td>Off schedule</td><td>Candles that do not start at the usual time. Chronos leaves them out.</td></tr>
+<tr><td>Late by</td><td>How overdue the newest finished candle is while the market is open.</td></tr>
+<tr><td>check</td><td>Something is missing, damaged, late, in the wrong order or disagrees. Look at that row.</td></tr>
+</table></div>
 <h3 id="portfolio">Portfolio Performance: your pretend account</h3>
 <p>Like a bank statement.</p>
 <div class="wrap"><table>

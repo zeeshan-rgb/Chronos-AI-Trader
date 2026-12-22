@@ -15,9 +15,12 @@ import time
 import threading
 import zlib
 
+from dataclasses import dataclass
+from typing import Callable
+
 import requests
 
-from . import config
+from . import config, data_health
 
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) ChronosTrader/1.0"}
 TIMEOUT = 6
@@ -67,6 +70,25 @@ def _binance(symbol, interval="5m", limit=200, host="https://api.binance.com"):
     rows = r.json()
     return [{"t": k[0] / 1000, "o": float(k[1]), "h": float(k[2]),
              "l": float(k[3]), "c": float(k[4]), "v": float(k[5])} for k in rows]
+
+
+def _binance_pages(symbol, interval, bars, host):
+    """As many candles as asked for, 1000 at a time, newest page first."""
+    end, got = None, {}
+    while len(got) < bars:
+        prm = {"symbol": symbol, "interval": interval, "limit": 1000}
+        if end:
+            prm["endTime"] = end
+        r = requests.get(f"{host}/api/v3/klines", params=prm, headers=UA, timeout=TIMEOUT)
+        r.raise_for_status()
+        new = {k[0]: k for k in r.json() if k[0] not in got}
+        if not new:
+            break
+        got.update(new)
+        end = min(new) - 1
+    return [{"t": k[0] / 1000, "o": float(k[1]), "h": float(k[2]),
+             "l": float(k[3]), "c": float(k[4]), "v": float(k[5])}
+            for _, k in sorted(got.items())]
 
 
 def _okx(symbol, interval="5m", limit=200):
@@ -227,6 +249,74 @@ def _simulated(symbol, limit=200, interval="5m"):
         return [dict(c) for c in s.candles[-limit:]]
 
 # --------------------------------------------------------------------------- #
+#  Sources behind one interface. To add one: write a function that returns
+#  candles oldest first ({t,o,h,l,c,v}, t = open time in seconds) and list it
+#  here. The order is the order they are tried in.
+# --------------------------------------------------------------------------- #
+
+@dataclass(frozen=True)
+class Provider:
+    name: str
+    serves: Callable       # (asset, interval) -> bool
+    candles: Callable      # (asset, interval, limit) -> candles, or raises
+
+
+def _is_crypto(a, iv):
+    return a["type"] == "crypto"
+
+
+PROVIDERS = [
+    Provider("binance", _is_crypto, lambda a, iv, n: _binance(a["symbol"], iv, n)),
+    Provider("binance.vision", _is_crypto, lambda a, iv, n: _binance(
+        a["symbol"], iv, n, host="https://data-api.binance.vision")),
+    Provider("okx", _is_crypto, lambda a, iv, n: _okx(a["symbol"], iv, n)),
+    Provider("kraken", _is_crypto, lambda a, iv, n: _kraken(a["symbol"], iv, n)),
+    Provider("coinbase", _is_crypto, lambda a, iv, n: _coinbase(a["symbol"], iv, n)),
+    Provider("yahoo", lambda a, iv: bool(a.get("yahoo")),
+             lambda a, iv, n: _yahoo(a["yahoo"], iv, n)),
+    # Stooq's free file is DAILY only: never pass it off as intraday candles
+    Provider("stooq", lambda a, iv: bool(a.get("stooq")) and iv == "1d",
+             lambda a, iv, n: _stooq(a["stooq"], iv, n)),
+]
+
+
+def chain(asset, interval):
+    return [p for p in PROVIDERS if p.serves(asset, interval)]
+
+
+def _watched(name, fn, need=1, timed=True):
+    """Run one download and write down how it went."""
+    t0 = time.perf_counter()
+    try:
+        candles = fn()
+        if not candles or len(candles) < need:
+            raise ShortAnswer(len(candles or []))
+    except Exception as e:
+        why = str(e) if isinstance(e, ShortAnswer) else data_health.reason(e)
+        data_health.HEALTH.record(name, False, error=why)
+        raise
+    data_health.HEALTH.record(name, True, 1000 * (time.perf_counter() - t0) if timed else None)
+    return candles
+
+
+class ShortAnswer(Exception):
+    def __init__(self, n):
+        super().__init__(f"only {n} candles")
+
+
+def _ask(p, asset, interval, limit):
+    candles = _watched(p.name, lambda: p.candles(asset, interval, limit), need=30)
+    try:                      # a fault in the report must never cost us the prices
+        if interval in _IV_SEC:
+            data_health.HEALTH.inspected(
+                asset["symbol"], interval, p.name,
+                data_health.inspect(asset, candles, _IV_SEC[interval]))
+    except Exception:
+        pass
+    return candles
+
+
+# --------------------------------------------------------------------------- #
 #  Public API
 # --------------------------------------------------------------------------- #
 
@@ -243,33 +333,15 @@ def get_candles(asset, interval="5m", limit=200):
         if hit and time.time() - hit[0] < CACHE_TTL:
             return [dict(c) for c in hit[1]], hit[2]
 
-    sym, typ = asset["symbol"], asset["type"]
-    yh = asset.get("yahoo")
-    st = asset.get("stooq")
-
-    chain = []
-    if typ == "crypto":
-        chain = [("binance", lambda: _binance(sym, interval, limit)),
-                 ("binance.vision", lambda: _binance(sym, interval, limit,
-                                                     host="https://data-api.binance.vision")),
-                 ("okx", lambda: _okx(sym, interval, limit)),
-                 ("kraken", lambda: _kraken(sym, interval, limit)),
-                 ("coinbase", lambda: _coinbase(sym, interval, limit))]
-    if yh:
-        chain.append(("yahoo", lambda: _yahoo(yh, interval, limit)))
-    # Stooq's free file is DAILY only: never pass it off as intraday candles
-    if st and interval == "1d":
-        chain.append(("stooq", lambda: _stooq(st, interval, limit)))
-
-    for name, fn in chain:
+    sym = asset["symbol"]
+    for p in chain(asset, interval):
         try:
-            candles = fn()
-            if candles and len(candles) >= 30:
-                with _cache_lock:
-                    _cache[key] = (time.time(), candles, name)
-                return [dict(c) for c in candles], name
+            candles = _ask(p, asset, interval, limit)
         except Exception:
             continue
+        with _cache_lock:
+            _cache[key] = (time.time(), candles, p.name)
+        return [dict(c) for c in candles], p.name
 
     candles = _simulated(sym, limit, interval)
     with _cache_lock:
@@ -294,31 +366,17 @@ def get_history(asset, interval="5m", bars=3000):
         for name, host in (("binance", "https://api.binance.com"),
                            ("binance.vision", "https://data-api.binance.vision")):
             try:
-                end, got = None, {}
-                while len(got) < bars:
-                    prm = {"symbol": asset["symbol"], "interval": interval, "limit": 1000}
-                    if end:
-                        prm["endTime"] = end
-                    r = requests.get(f"{host}/api/v3/klines", params=prm,
-                                     headers=UA, timeout=TIMEOUT)
-                    r.raise_for_status()
-                    rows = r.json()
-                    new = {k[0]: k for k in rows if k[0] not in got}
-                    if not new:
-                        break
-                    got.update(new)
-                    end = min(new) - 1
-                out = [{"t": k[0] / 1000, "o": float(k[1]), "h": float(k[2]),
-                        "l": float(k[3]), "c": float(k[4]), "v": float(k[5])}
-                       for _, k in sorted(got.items())]
+                out = _watched(name, lambda: _binance_pages(asset["symbol"], interval,
+                                                            bars, host), timed=False)
                 src = name
                 break
             except Exception:
                 continue
     if not out and asset.get("yahoo"):
         try:
-            out = _yahoo(asset["yahoo"], interval, bars,
-                         {"1m": "7d", "1h": "2y"}.get(interval, "60d"))
+            rng = {"1m": "7d", "1h": "2y"}.get(interval, "60d")
+            out = _watched("yahoo", lambda: _yahoo(asset["yahoo"], interval, bars, rng),
+                           timed=False)
             src = "yahoo"
         except Exception:
             pass

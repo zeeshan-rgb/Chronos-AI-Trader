@@ -91,3 +91,15 @@ now follows the current schema and also checks the data inside the backup.
 
 The first 39-market study on real data (1h, 19,465 trades) was repeated from its
 saved candles with identical results. No setup passed; see `CHRONOS_TIME_MACHINE.md`.
+
+## Evolution Phase E2 (2026-12-23)
+
+215 tests, all pass: the 196 above plus 19 in `tests/test_data.py` (repeated,
+missing, damaged, out-of-order and late candles; closed markets, an early close
+and a holiday are not holes; source order unchanged; failures written down
+without addresses; the record survives a restart; a hole does not change the
+trade check).
+
+Checked on live prices the same day: 8 markets on 1h and 5m. The only certain
+holes were two 1h Apple candles that Yahoo did not send (5 and 27 November).
+Currencies showed 6 "maybe missing" candles each on 1h.
