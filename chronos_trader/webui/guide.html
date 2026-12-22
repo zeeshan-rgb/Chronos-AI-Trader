@@ -69,7 +69,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 <div class="wrap"><table>
 <tr><th>Setting</th><th>What it does</th><th>Suggested</th></tr>
 <tr><td>Layout</td><td>How many charts you see. Only changes the view.</td><td>Any</td></tr>
-<tr><td>Bot TF</td><td>Candle size that Chronos trades on. 5m means each candle on the chart is 5 minutes.</td><td>5m</td></tr>
+<tr><td>Bot TF</td><td>Candle size that Chronos trades on. 5m means each candle on the chart is 5 minutes. On longer candles the moves are bigger, so costs take a smaller share.</td><td>1h</td></tr>
 <tr><td>Perf</td><td>How hard the PC works. MAX scans fastest but runs hotter. ECO is slower and cooler.</td><td>ECO on a laptop</td></tr>
 <tr><td>Auto-trade</td><td>Lets Chronos open paper trades by itself. It never uses real money.</td><td>On, for the test</td></tr>
 <tr><td>Conf</td><td>How sure the AI Council must be before it shows a signal.</td><td>65</td></tr>
@@ -264,6 +264,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>Reward to risk</td><td>The possible win is too small for the possible loss.</td></tr>
 <tr><td>One position per symbol</td><td>That market already has an open trade.</td></tr>
 <tr><td>Correlation</td><td>Too many similar trades, like putting all your eggs in one basket.</td></tr>
+<tr><td>Trading costs</td><td>Fees and price gaps would be more than 10% of what the trade risks. Like paying $4 delivery to sell something for a $10 profit. It is skipped.</td></tr>
 <tr><td>Smallest trade</td><td>The trade was worth less than 10 cents, so it was skipped.</td></tr>
 <tr><td>Risk per trade: 0.00%</td><td>The size came out as zero, so there was nothing to trade.</td></tr></table></div>
 <h3 id="alerts">Intelligent Alerts: messages and price alarms</h3>

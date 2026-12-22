@@ -37,6 +37,10 @@ from chronos_trader.core import intelligence, store as store_mod  # noqa: E402
 from chronos_trader.core.contracts import TradeCandidate, new_id  # noqa: E402
 from chronos_trader.core.marketdata import STEP  # noqa: E402
 
+# the made-up trades here have tight stops; the cost rule has its own tests
+COST_LIMIT = config.RISK_LIMITS["max_cost_pct_of_risk"]
+config.RISK_LIMITS["max_cost_pct_of_risk"] = 1e9
+
 FX = {"USDJPY": 150.0, "USDINR": 85.0, "EURUSD": 1.1, "GBPUSD": 1.27}
 
 

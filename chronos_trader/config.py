@@ -62,6 +62,7 @@ RISK_LIMITS = {
     "max_notional_x": _num("MAX_NOTIONAL_X", 2.0, 0.1, 30.0),
     # one trade may not use up the money that the others need
     "max_position_pct": _num("MAX_POSITION_PCT", 33.0, 1.0, 3000.0),
+    "max_cost_pct_of_risk": _num("MAX_COST_PCT_OF_RISK", 10.0, 0.1, 1000.0),
     "min_position_value": _num("MIN_POSITION_VALUE", 0.10, 0.0, 1e6),
     "min_reward_risk": _num("MIN_REWARD_RISK", 1.2, 0.1, 10.0),
     "max_consecutive_losses": int(_num("MAX_CONSECUTIVE_LOSSES", 5, 1, 50)),

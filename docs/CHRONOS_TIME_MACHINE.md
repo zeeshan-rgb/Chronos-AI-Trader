@@ -42,3 +42,31 @@ trades. BTCUSDT and AAPL had too few unseen trades to judge.
 
 **None of the three shows an edge after costs.** This is a small sample of
 markets and dates, but it is no reason to trade real money.
+
+## Large test (2026-12-22): 39 markets, 12 setups, three candle sizes
+
+8 crypto pairs, 10 forex pairs, 12 stocks, 3 funds, 3 indices and 3 futures,
+with the live scanner, entry, exit and cost rules. One open trade per market and
+setup. Ranges resample whole days, because trades on one day move together.
+The pass marks were fixed before the run. "Works" meant positive in the older
+60% and again in the newest 40%, with that part's 95% range above zero.
+
+| Candles | History | Trades | Average after costs | 95% range | Costs | Before costs (about) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 5m | 17 to 89 days | 18,624 | -0.18R | -0.20 to -0.16 | 0.19R | +0.01R |
+| 15m | 52 to 89 days | 14,356 | -0.15R | -0.17 to -0.13 | 0.17R | +0.01R |
+| 1h | 208 to 728 days | 19,898 | -0.08R | -0.10 to -0.07 | 0.09R | +0.01R |
+
+- **No setup passed on any candle size.** Most lost by more than chance explains.
+- Opening range breakout was the only positive average (+0.08R on 68 trades at 5m,
+  +0.09R on 100 at 15m, no trades at 1h). Both ranges include zero: not proven.
+- A higher setup score did not make a setup profitable.
+- Trades whose costs were over a fifth of the risk averaged -0.33R; under a
+  twentieth, -0.02R to -0.03R. Lower costs shrink the loss; they do not make a profit.
+- Not covered: order flow (needs live order data), and the AI council's own
+  signals (its news and AI votes cannot be replayed honestly).
+
+Since then a trade is skipped when its costs are more than 10% of its risk
+(`MAX_COST_PCT_OF_RISK`). In this test that rule would have kept about 15% of
+the 5m trades (average -0.06R) and about 69% of the 1h trades (-0.05R).
+It makes losses smaller. It does not make the setups profitable.

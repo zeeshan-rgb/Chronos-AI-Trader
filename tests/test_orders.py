@@ -2,6 +2,7 @@ import json
 import threading
 import time
 import unittest
+from unittest import mock
 from datetime import datetime, timezone
 
 from tests.support import MARKET, buy, candidate, config, reopen, reset, walk
@@ -94,6 +95,31 @@ class Risk(unittest.TestCase):
         r = judge(size=sized(position=0))
         self.assertEqual(r.verdict, "BLOCK")
         self.assertNotIn("smallest trade", "; ".join(r.reasons))
+
+    def test_costs_over_a_tenth_of_the_risk_are_skipped(self):
+        from tests.support import COST_LIMIT
+        self.assertEqual(COST_LIMIT, 10.0)
+        lim = L | {"max_cost_pct_of_risk": COST_LIMIT}
+        def cost(stop):
+            r = judge(entry=100, stop=stop, target=100 + 3 * (100 - stop),
+                      size=sized(stop=stop, position=3300), limits=lim)
+            x = next(x for x in r.rules if x["rule"] == "trading costs")
+            return r.verdict, x["ok"], x["actual"]
+        # crypto costs 0.26% of the price both ways
+        self.assertEqual(cost(99)[:2], ("BLOCK", False))      # 1% stop: 26%
+        self.assertAlmostEqual(cost(99)[2], 26, delta=1)
+        self.assertEqual(cost(97)[:2], ("PASS", True))        # 3% stop: 8.7%
+        self.assertEqual(cost(97.5)[:2], ("BLOCK", False))    # 2.5% stop: 10.4%
+
+    def test_a_real_ticket_is_blocked_when_costs_are_high(self):
+        from tests.support import COST_LIMIT
+        e = reset()
+        with mock.patch.dict(L, max_cost_pct_of_risk=COST_LIMIT):
+            t = e.pipeline.prepare(candidate(e, risk=1.0).id)
+            self.assertEqual(t["state"], "blocked")
+            self.assertIn("trading costs", t["reason"])
+            t = e.pipeline.prepare(candidate(e, risk=4.0).id)
+            self.assertEqual(t["state"], "awaiting_approval", t["reason"])
 
     def test_pass(self):
         r = judge()

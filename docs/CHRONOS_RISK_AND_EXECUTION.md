@@ -38,6 +38,7 @@ The council and the setup score are not inputs of the risk check.
 | `MAX_OPEN_RISK_PCT` | 5 | all stops together would lose more |
 | `MAX_NOTIONAL_X` | 2 | total position value is above 2 times capital |
 | `MAX_POSITION_PCT` | 33 | one trade is worth more than this share of capital |
+| `MAX_COST_PCT_OF_RISK` | 10 | spread, slippage and fees are more than this share of the risk to the stop |
 | `MIN_POSITION_VALUE` | 0.10 | the trade is worth less than this, in account money |
 | `MAX_OPEN_POSITIONS` | 6 | that many are open |
 | `MAX_CORRELATED_POSITIONS` | 2 | that many share a direction or a currency bet |

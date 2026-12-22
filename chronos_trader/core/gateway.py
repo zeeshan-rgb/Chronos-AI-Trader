@@ -447,6 +447,8 @@ class Gateway:
                         # a small move inside the approved band is allowed for
                         "max_risk_per_trade_pct":
                             config.RISK_LIMITS["max_risk_per_trade_pct"] * (1 + BAND_R),
+                        "max_cost_pct_of_risk":
+                            config.RISK_LIMITS["max_cost_pct_of_risk"] * (1 + BAND_R),
                         "min_reward_risk":
                             config.RISK_LIMITS["min_reward_risk"] * (1 - BAND_R)})
                 if verdict.verdict == "BLOCK":

@@ -112,6 +112,11 @@ def evaluate(trace_id, *, symbol, asset_type, side, entry, stop, target, size,
     share = 100 * size.notional / cap
     rule("size of one trade", share <= L["max_position_pct"] * 1.02,
          f"{share:.1f}% of capital", L["max_position_pct"], round(share, 2))
+    # costs against the entry-to-stop distance; both scale with the quantity
+    at_stop = size.risk_amount - size.est_costs
+    cost = 100 * size.est_costs / at_stop if at_stop > 0 else 0.0
+    rule("trading costs", cost <= L["max_cost_pct_of_risk"] + 1e-6,
+         f"{cost:.1f}% of the risk", L["max_cost_pct_of_risk"], round(cost, 2))
     # a size of zero is already refused, with its reason, under "position size"
     least = L["min_position_value"]
     rule("smallest trade", size.qty <= 0 or size.notional >= least - 1e-9,
