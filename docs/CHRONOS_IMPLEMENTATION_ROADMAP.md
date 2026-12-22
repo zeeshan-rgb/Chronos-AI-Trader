@@ -45,7 +45,7 @@ the whole suite passing, nothing existing broken. No phase turns on real money.
 | E2 Data quality | Duplicate and missing candle reports; provider health record (success, latency, last error); provider adapter interface without changing `feeds.get_*` callers | `feeds.py`, `core/marketdata.py` | Tests with duplicated, gapped and late series; existing callers unchanged | Done; reports only, no trade rule changed |
 | E3 Portfolio intelligence | Measured return correlation in the correlation rule; sector map; exposure by currency and class; stress test of open positions | `core/risk.py` | Two highly correlated positions are blocked even across classes; old rule still applies as a floor | Built and tested; the block is off (`SIMILAR_TRADES=report`) until the paper and MT5 runs finish |
 | E4 Skeptic and evidence | A deterministic skeptic step that lists reasons against each trade (regime, events, spread, weak history, data warnings) and can veto; structured evidence per council vote; optional LLM skeptic with timeout and fallback | `council.py`, `core/pipeline.py` | Skeptic veto blocks auto trades; it can never turn a BLOCK into PASS; provider failure leaves the decision deterministic | Built and tested; the veto is off (`SKEPTIC=report`) until the paper and MT5 runs finish |
-| E5 News and macro | Duplicate story detection, source reliability, India events (RBI, CPI), event-to-asset relevance | `news.py`, `earnings.py` | Duplicates collapse; restrictions tested by time and currency | Planned |
+| E5 News and macro | Duplicate story detection, source reliability, India events (RBI, CPI), event-to-asset relevance | `news.py`, `earnings.py` | Duplicates collapse; restrictions tested by time and currency | Built and tested; the new news score only watches and India events do not block (`INDIA_EVENTS=report`) until the paper and MT5 runs finish |
 | E6 Learning | Drift measure, rollback of a promotion, strategy degradation alerts | `core/intelligence.py` | Drift computed on stored forecasts; rollback restores the previous champion | Planned |
 | E7 Order book | Only after weeks of real recorded data: imbalance, depth, sweeps | `micro/` | Real data present; features labelled real, not proxy | Waits for data |
 | E8 Dashboard | Research Lab, Portfolio, System Health screens; freshness on every screen | `webui/desk.js`, `api_v2.py` | Every number traced to stored data | Planned |
@@ -53,5 +53,5 @@ the whole suite passing, nothing existing broken. No phase turns on real money.
 
 Rules for the running tests: E1 to E3 must not change live trading settings
 while the 1h paper run and the MT5 demo run are going. Anything that changes
-how live trades are chosen (E3, E4) is switched on only after those runs
+how live trades are chosen (E3, E4, E5) is switched on only after those runs
 finish, or is recorded as a change in the test.

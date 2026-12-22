@@ -619,7 +619,7 @@ async function askCouncil(){
     const a=await jpost('/api/analyze/'+encodeURIComponent(sym));
     const v=a.verdict;
     const names={chronos:'CHRONOS',gemini:'GEMINI',groq:'GROQ',qwen:'QWEN',forecaster:'FORECAST',micro:'MICRO',qwen_micro:'QWEN-OB',
-      indicators:'INDIC',strategies:'STRAT',patterns:'PATTRN',news:'NEWS'};
+      indicators:'INDIC',strategies:'STRAT',patterns:'PATTRN',news:'NEWS',news_v2:'NEWS 2'};
     let bars='';
     for(const k of Object.keys(names)){
       const m=a.members[k]; if(!m)continue;

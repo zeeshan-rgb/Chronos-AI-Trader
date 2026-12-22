@@ -17,13 +17,15 @@ scraped through Google News RSS `site:` / topic queries - free and unlimited.
 Every headline is scored with a finance-tuned keyword sentiment model
 (-1..+1). Per-asset relevance is matched by symbol/name keywords.
 """
+import calendar as _cal
+import json
 import re
 import time
 import threading
 
 import requests
 
-from . import earnings
+from . import config, data_health, earnings, stories
 
 try:
     import feedparser
@@ -62,6 +64,9 @@ FEEDS = [
 ]
 
 FF_CALENDAR = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+# The file covers one week and the site refuses frequent requests.
+CALENDAR_EVERY, CALENDAR_RETRY = 3600, 600
+CALENDAR_OLD = 86400            # after this the list may be missing changes
 
 BULLISH = {
     "surge": 3, "soar": 3, "rally": 3, "jump": 2, "gain": 2, "rise": 2, "climb": 2,
@@ -140,12 +145,19 @@ class NewsEngine:
         self.sources_ok = []
         self.sources_fail = []
         self.source_errors = {}         # source -> last error (diagnostics)
+        self.stories, self.story_counts = [], {}       # stories.py
+        self.useful = {}                # source -> recent real news in its last answer
+        self.health = data_health.Health()
+        self.calendar_at = self.calendar_next = 0.0
+        self.calendar_error, self.calendar_file = "", None
 
     # ---------------------------------------------------------------- #
     def _fetch_feed(self, name, url):
+        t0 = time.time()
         try:
             r = requests.get(url, headers=UA, timeout=TIMEOUT)
             r.raise_for_status()
+            self.health.record(name, True, 1000 * (time.time() - t0))
             items = []
             if feedparser:
                 fp = feedparser.parse(r.content)
@@ -154,13 +166,18 @@ class NewsEngine:
                     if not title:
                         continue
                     # Google News appends " - Publisher"; strip it for clean text
+                    publisher = name
                     if "news.google.com" in url and " - " in title:
-                        title = title.rsplit(" - ", 1)[0].strip()
+                        title, publisher = (x.strip() for x in title.rsplit(" - ", 1))
+                    when = getattr(e, "published_parsed", None) \
+                        or getattr(e, "updated_parsed", None)
                     items.append({
                         "title": title,
                         "source": name,
                         "link": getattr(e, "link", ""),
                         "ts": time.time(),
+                        "published": _cal.timegm(when) if when else None,
+                        "publisher": publisher,
                         "sentiment": round(sentiment_score(title), 3),
                     })
             else:
@@ -179,20 +196,72 @@ class NewsEngine:
         except Exception as e:
             with self.lock:
                 self.source_errors[name] = f"{type(e).__name__}: {str(e)[:80]}"
+            self.health.record(name, False, error=data_health.reason(e))
             return None
 
+    def _load_calendar(self):
+        """The list saved before a restart, so news pauses keep working when the
+        site does not answer."""
+        path = config.DATA_DIR / "economic_calendar.json"
+        if self.calendar_file == path:
+            return
+        self.calendar_file = path
+        try:
+            js = json.loads(path.read_text(encoding="utf-8"))
+            rows, at = [e for e in js["events"] if isinstance(e, dict)], float(js["fetched"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        if not self.calendar:
+            self.calendar, self.calendar_at = rows, at
+
+    def _keep_calendar(self, rows, now):
+        self.calendar, self.calendar_at, self.calendar_error = rows, now, ""
+        path = config.DATA_DIR / "economic_calendar.json"
+        try:
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"fetched": now, "events": rows}), encoding="utf-8")
+            tmp.replace(path)
+        except OSError as e:
+            self.calendar_error = f"could not be saved ({type(e).__name__})"
+
+    def calendar_state(self, now=None):
+        now = time.time() if now is None else now
+        with self.lock:
+            return {"events": len(self.calendar), "fetched": self.calendar_at or None,
+                    "error": self.calendar_error,
+                    "ok": bool(self.calendar) and now - self.calendar_at < CALENDAR_OLD}
+
     def _fetch_calendar(self):
+        """New events, or None. Asks at most once an hour."""
+        now = time.time()
+        with self.lock:
+            self._load_calendar()
+            if now < max(self.calendar_next, self.calendar_at + CALENDAR_EVERY):
+                return None
+            self.calendar_next = now + CALENDAR_RETRY
         try:
             r = requests.get(FF_CALENDAR, headers=UA, timeout=TIMEOUT)
             r.raise_for_status()
             evts = r.json()
+            if not isinstance(evts, list) or not evts:
+                raise ValueError("no events")
             out = []
             for e in evts:
                 out.append({"title": e.get("title"), "country": e.get("country"),
                             "impact": e.get("impact"), "date": e.get("date"),
                             "forecast": e.get("forecast"), "previous": e.get("previous")})
+            self.health.record("ForexFactory-Calendar", True, 1000 * (time.time() - now))
             return out
-        except Exception:
+        except Exception as e:
+            why = data_health.reason(e)
+            self.health.record("ForexFactory-Calendar", False, error=why)
+            try:
+                wait = float(e.response.headers.get("Retry-After"))
+            except (AttributeError, TypeError, ValueError):
+                wait = 0.0
+            with self.lock:
+                self.calendar_error = why
+                self.calendar_next = now + min(6 * 3600.0, max(CALENDAR_RETRY, wait))
             return None
 
     # ---------------------------------------------------------------- #
@@ -237,11 +306,23 @@ class NewsEngine:
                 seen.add(k)
                 dedup.append(it)
             scored = _apply_finbert(dedup[:400])
+        found = counts = None
+        if scored is not None:
+            # every copy of a headline gets the score of the one that was read
+            by = {it["title"][:80].lower(): it["sentiment"] for it in scored}
+            for it in all_items:
+                it["sentiment"] = by.get(it["title"][:80].lower(), it["sentiment"])
+            found, counts = stories.group(all_items, time.time())
+        useful = {n: [sum(not stories.usable(i, time.time()) for i in v), len(v)]
+                  for n, v in results.items() if v is not None}
         with self.lock:
             if scored is not None:
                 self.headlines = scored
+                self.stories, self.story_counts = found, counts
+                self.useful.update(useful)
             if cal is not None:
-                self.calendar = cal
+                self._keep_calendar(cal, time.time())
+            if self.calendar_state()["ok"]:
                 ok.append("ForexFactory-Calendar")
             else:
                 fail.append("ForexFactory-Calendar")
@@ -280,15 +361,24 @@ class NewsEngine:
         titles = [h["title"] for h in rel[:5]]
         return round(max(-100, min(100, score * 2)), 1), n_rel, titles
 
+    def asset_score(self, asset, now=None):
+        """The new news score (stories.py): (score or None, stories about it)."""
+        with self.lock:
+            found = list(self.stories)
+        return stories.score(found, asset, time.time() if now is None else now)
+
     def high_impact_soon(self, currency=None):
+        """Every high-impact event of the week. The risk check looks for the ones
+        close to now, so the list must be complete."""
         out = []
         with self.lock:
+            self._load_calendar()
             for e in self.calendar:
                 if (e.get("impact") or "").lower() == "high":
                     if currency and e.get("country") != currency:
                         continue
                     out.append(e)
-        return out[:10]
+        return out
 
 
 ENGINE = NewsEngine()

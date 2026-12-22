@@ -10,7 +10,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import config, data_health, feeds, market_hours, trader
+from . import config, data_health, events, feeds, market_hours, news, stories, trader
 from .core import marketdata, portfolio, risk as risk_mod, scanner, sizing, skeptic
 from .core.gateway import Refused
 from .core.instruments import asset_of, fx_to_account, spec_for
@@ -377,6 +377,25 @@ def analytics():
     return pipe().analytics() | {"balance": round(ENGINE.broker.balance, 2),
                                  "equity": round(ENGINE.broker.equity, 2),
                                  "start_balance": config.PAPER_START_BALANCE}
+
+
+@router.get("/news")
+def news_report():
+    """Stories, coming events and how useful each news source is."""
+    e, now = news.ENGINE, time.time()
+    with e.lock:
+        found, counts, useful = list(e.stories[:60]), dict(e.story_counts), dict(e.useful)
+    src = e.health.report(now=now)["sources"]
+    for s in src:
+        good, total = useful.get(s["source"], (None, None))
+        s["useful"], s["sent"] = good, total
+    return {"ts": now, "counts": counts, "sources": sorted(src, key=lambda s: s["source"]),
+            "stories": [s | {"markets": stories.markets(s["title"], config.WATCHLIST)}
+                        for s in found],
+            "events": events.upcoming(now), "calendar": e.calendar_state(now),
+            "india": {"mode": config.INDIA_EVENTS, "until": events.india_until(),
+                      "ends_soon": events.india_until() - now < 30 * 86400},
+            "blackout_min": config.RISK_LIMITS["news_blackout_min"]}
 
 
 @router.get("/data_health")

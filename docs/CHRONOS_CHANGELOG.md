@@ -5,6 +5,17 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-23
 
+- Evolution Phase E5: `stories.py` joins repeated headlines, drops old articles
+  and pages that are not news, and matches stories to markets. Its score is a new
+  watch-only council member (`news_v2`). `events.py` adds India's rate, inflation
+  and GDP dates (`INDIA_EVENTS=report`) and links events to markets. New News &
+  Events screen, `GET /api/v2/news`.
+- **Fix that can change trades:** the news rule looked only at the first 10 big
+  events of the week, so in a busy week later ones did not stop new trades. It now
+  checks all of them. From the first start with this version, the paper and MT5
+  runs may skip trades they would have taken before.
+- Fix: the economic calendar is asked for once an hour instead of every few
+  minutes, waits when the site refuses, and is kept across restarts.
 - Evolution Phase E4: `core/skeptic.py` lists reasons against each trade with
   fixed rules, shown on the order ticket and the new Skeptic screen
   (`GET /api/v2/skeptic`). Every council member's vote is also stored as

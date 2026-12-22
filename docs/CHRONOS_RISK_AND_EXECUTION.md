@@ -175,3 +175,26 @@ uses part of the scanner's daily requests, sends the setup and the reasons found
 (no account data), and cannot refuse a trade. If it fails, nothing changes.
 Council evidence appears only when the council looked at the same market and
 timeframe in the last 30 minutes.
+
+## News and events (`events.py`, `stories.py`)
+
+The "news" rule stops new trades within `NEWS_BLACKOUT_MIN` of a high-impact
+ForexFactory event in one of the market's currencies. The calendar is asked for
+once an hour and saved, so it survives a restart. If it is missing or more than a
+day old, trades are **not** stopped; the News & Events screen and the skeptic say so.
+
+`INDIA_EVENTS` in `.env`: `report` (default) shows India's dates without stopping
+trades, `block` adds them to the "news" rule for rupee markets, `off` hides them.
+The dates were read on 2026-12-23 from the
+[RBI](https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=62422) and the
+[statistics ministry](https://www.mospi.gov.in/uploads/documents/releaseCalender/1796812454321-ARC%202026-27%20updated%20till%20November%202026.pdf).
+Both can change them. The list ends on 12 March 2027 and the screen warns 30 days
+before. Inflation is published at 4:00 PM India time; the RBI (10:00 AM) and GDP
+(4:00 PM) times are the usual ones, not stated in the calendars.
+
+Major US events (Fed, inflation, jobs) also count as able to move every other
+market. That is shown and given to the skeptic, and never blocks.
+
+The new news score uses only stories from the last 48 hours about that market.
+More publishers and newer stories count more. It is written down as `news_v2` in
+AI Council Intelligence beside `news`, does not vote, and has no record yet.

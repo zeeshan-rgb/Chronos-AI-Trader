@@ -18,7 +18,7 @@ refuse, and nothing waits for it.
 import json
 import time
 
-from .. import config, data_health
+from .. import config, data_health, events, news
 from . import timemachine as tm
 from .marketdata import STEP
 from .scanner import REVERSAL
@@ -61,7 +61,8 @@ def facts(engine, store, cand, asset, now):
     d = "UP" if cand.direction == "BUY" else "DOWN"
     evidence = [e | {"agrees": e["side"] == d if e["votes"] and e["side"] else None}
                 for e in (an.get("evidence") or [])] if fresh else []
-    return {"event": news_block(asset, now, EVENT_MIN), "record": record_of(store, cand.strategy),
+    return {"event": news_block(asset, now, EVENT_MIN) or events.near(asset, now, EVENT_MIN),
+            "calendar_ok": news.ENGINE.calendar_state(now)["ok"], "record": record_of(store, cand.strategy),
             "study": study_of(store, cand.strategy, cand.interval),
             "data": data_health.HEALTH.latest(cand.symbol, cand.interval),
             "evidence": evidence, "loss_streak": engine.loss_streak}
@@ -86,6 +87,9 @@ def review(cand, *, known, size, rules, rr, drift, flat_by, now):
 
     if known["event"]:
         say("weak", "events", f"important news is near: {known['event']}")
+
+    if known.get("calendar_ok") is False:
+        say("note", "events", "the economic calendar is missing or a day old, so news may be missed")
 
     rule = {r["rule"]: r for r in rules}
     cost = rule.get("trading costs") or {}

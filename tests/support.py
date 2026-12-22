@@ -98,7 +98,7 @@ def reset():
     feeds.get_candles = MARKET.get
     feeds.get_history = lambda a, iv="5m", bars=3000: MARKET.get(a, iv, bars)
     from chronos_trader import earnings, news
-    news.ENGINE.calendar = []
+    news.ENGINE.__init__()
     earnings.ENGINE.reset()
     config.MT5_ENABLED = config.LIVE_TRADING_ENABLED = False
     config.PAPER_TRADING = True

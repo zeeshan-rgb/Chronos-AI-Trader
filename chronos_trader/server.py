@@ -225,7 +225,7 @@ def api_news():
         fp_ok = False
     with news.ENGINE.lock:
         return {"headlines": copy.deepcopy(news.ENGINE.headlines[:60]),
-                "calendar_high_impact": copy.deepcopy(news.ENGINE.high_impact_soon()),
+                "calendar_high_impact": copy.deepcopy(news.ENGINE.high_impact_soon()[:10]),
                 "sources_ok": list(news.ENGINE.sources_ok),
                 "sources_fail": list(news.ENGINE.sources_fail),
                 "source_errors": dict(news.ENGINE.source_errors),

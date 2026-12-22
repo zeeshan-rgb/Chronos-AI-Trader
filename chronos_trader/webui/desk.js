@@ -417,6 +417,32 @@ const S = {
         ${n.refuses ? tag('objects', 'amber') : tag('no objection', 'good')} <span class="meta">${n.source === 'auto' ? 'automatic' : 'yours'}, ${ago(n.ts)}</span>
         ${objections(n.objections)}${btn('History', 'trace', n.trace_id)}</div>`) : none('It has not looked at any trades yet.')}` },
 
+  news: { name: 'News & Events', every: 30000,
+    top: () => h`<h2>News & Events</h2><p>Headlines about the same event are joined into one story. Chronos stops new trades
+      close to a big event for that market. The story score is only being tested; it does not vote.</p>`,
+    load: () => api('news'),
+    view: d => { const c = d.counts, few = a => a.length > 6 ? `${a.slice(0, 6).join(', ')} and ${a.length - 6} more` : a.join(', ');
+      const web = u => /^https?:\/\//.test(u || '');
+      return h`${d.calendar.ok ? '' : h`<div class="note">The economic calendar is ${d.calendar.fetched ? `from ${ago(d.calendar.fetched)}` : 'missing'}${d.calendar.error ? ` (${d.calendar.error})` : ''}.
+        Chronos may not stop trades before big news. Check the news yourself.</div>`}
+      ${d.india.mode !== 'off' && d.india.ends_soon ? h`<div class="note">The list of India dates ends on ${new Date(d.india.until * 1000).toLocaleDateString()} and needs new dates.</div>` : ''}
+      <div class="tiles">${tile('stories', c.stories ?? '--')}${tile('headlines read', c.headlines ?? '--')}${tile('repeats joined', c.repeated ?? '--')}
+        ${tile('too old', c['too old'] ?? '--')}${tile('not news', c['not news'] ?? '--')}</div>
+      <h3>Coming events</h3>${table(d.events, [['When', e => h`${at(e.ts)}${e.sure_time ? '' : h`<div class="meta">usual time</div>`}`],
+        ['Event', e => h`<b>${e.country}</b> ${e.title}`], ['Impact', e => e.impact === 'High' ? tag('high', 'bad') : tag(e.impact.toLowerCase())],
+        ['Moves directly', e => few(e.direct) || '--'], ['All markets', e => e.wide ? 'can move' : '--'],
+        ['New trades', e => e.impact !== 'High' || !e.direct.length || (e.country === 'INR' && d.india.mode !== 'block') || !e.blocks ? 'not stopped' : `stopped ${d.blackout_min} min before and after`]],
+        'No big events are known for the next days.')}
+      <h3>Stories, newest first</h3>${table(d.stories, [['Story', s => h`${web(s.link) ? h`<a href="${s.link}" style="color:inherit" target="_blank" rel="noopener noreferrer">${s.title}</a>` : s.title}
+          <div class="meta">${s.dated ? ago(s.ts) : 'no date'}</div>`],
+        ['Reported by', s => h`${s.publishers.length > 1 ? tag(`${s.publishers.length} publishers`, 'good') : ''} ${few(s.publishers)}`],
+        ['Sounds', s => s.sentiment > 0.15 ? tag('good', 'good') : s.sentiment < -0.15 ? tag('bad', 'bad') : tag('neutral')],
+        ['About', s => few(s.markets) || '--']], 'No news has been read yet.')}
+      <h3>News sources, since Chronos started</h3>${table(d.sources, [['Source', s => h`<b>${s.source}</b>`], ['Worked', s => pct(s.success, 0), 1],
+        ['Recent news in the last answer', s => s.sent == null ? '--' : `${s.useful} of ${s.sent}`, 1], ['Last worked', s => ago(s.last_ok)],
+        ['Last error', s => s.last_error || '--'],
+        ['Now', s => s.failures_in_a_row ? tag('not working', 'bad') : s.sent != null && !s.useful ? tag('nothing useful', 'amber') : tag('ok', 'good')]], 'No source has been asked yet.')}`; } },
+
   data: { name: 'Data Health', every: 10000,
     top: () => h`<h2>Data Health</h2><p>How well each price source is working and what is wrong with the prices it sent.
       This screen only reports. It does not block or change trades.</p>`,

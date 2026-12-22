@@ -86,6 +86,13 @@ if SKEPTIC not in ("off", "report", "veto"):
     SKEPTIC = "report"
 SKEPTIC_AI = _flag("SKEPTIC_AI", False)      # adds an AI comment; it cannot refuse
 
+# India's rate decisions, inflation and GDP dates (events.py):
+#   report = show them, stop nothing (default)
+#   block  = the "news" rule also stops new trades around them        off = ignore
+INDIA_EVENTS = os.getenv("INDIA_EVENTS", "report").strip().lower()
+if INDIA_EVENTS not in ("off", "report", "block"):
+    INDIA_EVENTS = "report"
+
 # Network. Localhost unless a remote setup is configured on purpose.
 HOST = os.getenv("CHRONOS_HOST", "127.0.0.1")
 PORT = int(_num("CHRONOS_PORT", 8000, 1, 65535))

@@ -83,7 +83,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 
 <h2 id="tabs">Every screen, explained</h2>
 <p>Pick the screen you are looking at. You do not need to read them all.</p>
-<nav aria-label="Screens"><a href="#terminal">Terminal</a><a href="#scanner">Market Scanner</a><a href="#candidates">Trade Candidates</a><a href="#entry">Entry Monitor</a><a href="#exit">Exit Planner</a><a href="#time">Time Machine</a><a href="#risk">Risk Dashboard</a><a href="#size">Position Sizing</a><a href="#approval">Order Approval</a><a href="#history">History</a><a href="#execution">Execution Monitor</a><a href="#alerts">Intelligent Alerts</a><a href="#strategies">Strategy Analytics</a><a href="#council">AI Council Intelligence</a><a href="#skeptic">Skeptic</a><a href="#data">Data Health</a><a href="#portfolio">Portfolio Performance</a><a href="#journal">Trade Journal</a></nav>
+<nav aria-label="Screens"><a href="#terminal">Terminal</a><a href="#scanner">Market Scanner</a><a href="#candidates">Trade Candidates</a><a href="#entry">Entry Monitor</a><a href="#exit">Exit Planner</a><a href="#time">Time Machine</a><a href="#risk">Risk Dashboard</a><a href="#size">Position Sizing</a><a href="#approval">Order Approval</a><a href="#history">History</a><a href="#execution">Execution Monitor</a><a href="#alerts">Intelligent Alerts</a><a href="#strategies">Strategy Analytics</a><a href="#council">AI Council Intelligence</a><a href="#skeptic">Skeptic</a><a href="#news">News &amp; Events</a><a href="#data">Data Health</a><a href="#portfolio">Portfolio Performance</a><a href="#journal">Trade Journal</a></nav>
 <p><b>Halt trading</b>, at the top right, is the emergency brake. It stops new trades. Open trades keep their stops and targets.</p>
 <h3 id="terminal">Terminal: the main screen</h3>
 <p>Charts are at the top. Below them are three columns.</p>
@@ -321,6 +321,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>groq, qwen</td><td>The online AIs. They have few guesses because they are asked rarely.</td></tr>
 <tr><td>indicators</td><td>Simple maths on the price, such as averages.</td></tr>
 <tr><td>news</td><td>How good or bad the headlines sound.</td></tr>
+<tr><td>news v2</td><td>A newer way to read the news: only recent stories about that market. For now it only watches and does not vote.</td></tr>
 <tr><td>patterns</td><td>Shapes on the chart.</td></tr>
 <tr><td>strategies</td><td>Eight fixed trading rules.</td></tr>
 <tr><td>forecaster</td><td>A price-forecasting model from Amazon, on your PC. For now it only watches: its guesses are marked here, but it does not vote until its record shows it is any good.</td></tr>
@@ -343,6 +344,18 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>Is the skeptic right?</td><td>Compares the results of trades it objected to with the other trades. Each row needs 30 closed trades before the comparison means much.</td></tr>
 <tr><td>What each council member said</td><td>On the order ticket: every AI Council member, whether it was for or against the trade, how much it counts, and why.</td></tr>
 <tr><td>AI comment</td><td>Only if you switch it on. An AI model adds its own worries. It cannot stop a trade.</td></tr>
+</table></div>
+<h3 id="news">News &amp; Events: what is happening</h3>
+<p>Coming economic events and the latest news. Chronos opens no new trades 15 minutes before and after a big event in that market's currency.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Coming events</td><td>Interest rate decisions, inflation, jobs and similar. "Usual time" means the official calendar gives the date but not the time.</td></tr>
+<tr><td>Moves directly</td><td>Markets that use that currency, or oil and gas for their own reports.</td></tr>
+<tr><td>New trades</td><td>Whether Chronos stops new trades around it. India events are only shown for now.</td></tr>
+<tr><td>Stories</td><td>Headlines about the same event are joined. More publishers means more places report it, not that it is certain.</td></tr>
+<tr><td>Sounds</td><td>Whether the headline sounds good or bad. A computer reads it and can be wrong.</td></tr>
+<tr><td>not news, too old</td><td>Pages that only show a share price, and articles older than two days. They are left out.</td></tr>
+<tr><td>The calendar is missing</td><td>Chronos cannot see big events, so it may not stop trades before them. Check the news yourself.</td></tr>
 </table></div>
 <h3 id="data">Data Health: are the prices good?</h3>
 <p>This screen only reports. It never blocks or changes a trade. Old, made-up or badly damaged prices are blocked by a separate check before every trade.</p>

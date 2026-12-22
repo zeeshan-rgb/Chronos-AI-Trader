@@ -17,7 +17,7 @@ import threading
 import time
 from datetime import datetime
 
-from .. import config, earnings, news
+from .. import config, earnings, events, news
 from . import exits, marketdata, portfolio, risk as risk_mod, sizing, skeptic
 from .contracts import (ApprovalRecord, ExecutionResult, ExitPlan, OrderIntent,
                         TradeCandidate, new_id)
@@ -65,7 +65,7 @@ def news_block(asset, now, minutes):
         if gap is not None and abs(gap) <= minutes:
             return (f"{e.get('country')} {str(e.get('title'))[:60]} "
                     + (f"in {gap:.0f} min" if gap >= 0 else f"{-gap:.0f} min ago"))
-    return ""
+    return events.india_block(asset, now, minutes)
 
 
 class PaperAdapter:

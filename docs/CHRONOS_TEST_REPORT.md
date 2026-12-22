@@ -130,3 +130,20 @@ of 6.
 
 Not tested: the AI comment with the real Groq service, and whether the skeptic's
 objections predict losses. That needs 30 closed trades of each kind.
+
+## Evolution Phase E5 (2026-12-23)
+
+`python run_tests.py`: **270 tests, all pass**. New group `test_news` (21): the
+same event becomes one story and look-alikes stay apart, old and empty pages, which
+market a headline is about, events by time and currency, all events of a week,
+India's dates in each mode, the calendar's hourly limit, refusals and restart, and
+that `news_v2` does not change the council's verdict.
+
+Checked on 304 real headlines: 52 were older than two days (Moneycontrol's feed
+sends articles more than two years old), 26 were not news, 22 were repeats, 204
+stories remained. Yahoo's news feed answers 404, CoinDesk refused (429), Koyfin
+sent nothing. ForexFactory refused twice, then answered with 51 events. The screen
+was viewed in a separate copy without browser errors.
+
+Not tested: whether `news_v2` predicts better than `news`, and a real week with
+more than 10 big events (this one has 4; the fix is tested with invented events).

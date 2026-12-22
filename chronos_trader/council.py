@@ -25,6 +25,7 @@ WEIGHTS = {
     "strategies": 1.0,
     "patterns": 1.1,
     "news": 0.8,
+    "news_v2": 0.8,        # joined, dated stories about this market (stories.py)
     "chronos": 1.4,
     "gemini": 1.1,
     "groq": 1.1,
@@ -36,10 +37,11 @@ WEIGHTS = {
 
 # Members that forecast and are scored (AI Council Intelligence) but do not
 # vote yet: they have no record. Move one out only when its record earns it.
-WATCH_ONLY = {"forecaster"}
+WATCH_ONLY = {"forecaster", "news_v2"}
 
 
 KIND = {"indicators": "rules", "strategies": "rules", "patterns": "rules", "news": "news",
+        "news_v2": "news",
         "chronos": "own model", "forecaster": "own model", "micro": "own model",
         "qwen_micro": "AI opinion", "groq": "AI opinion", "qwen": "AI opinion",
         "gemini": "AI opinion"}
@@ -56,6 +58,8 @@ def _why(name, detail):
         return ", ".join(f"{k} {v:+.0f}" for k, v in top) or "nothing clear"
     if name == "patterns":
         return ", ".join(str(p["name"]) for p in (d.get("found") or [])[:3]) or "no pattern"
+    if name == "news_v2":
+        return f"{d.get('stories', 0)} recent stories about this market"
     if name == "news":
         return f"{d.get('relevant_headlines', 0)} headlines about this market"
     if d.get("prob_up") is not None:
@@ -225,6 +229,13 @@ def analyze(asset, use_llms=True, interval="5m"):
                               "live_feedback": chronos_brain.BRAIN.live_feedback,
                               "accuracy": chronos_brain.BRAIN.accuracy}},
     }
+
+    # NEWS_V2: the same headlines, dated, joined into stories and matched to this
+    # market. Watched beside the old news score; no story means no forecast.
+    v2, about = news.ENGINE.asset_score(asset)
+    if v2 is not None:
+        members["news_v2"] = {"score": v2, "detail": {
+            "watch_only": True, "stories": len(about), "titles": [s["title"] for s in about[:3]]}}
 
     # FORECASTER: Chronos time-series foundation model (HF, runs locally).
     # Only votes when installed - degrades gracefully otherwise.
