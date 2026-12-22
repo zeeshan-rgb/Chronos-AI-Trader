@@ -372,6 +372,14 @@ def promote(body: ConfirmIn):
     return {"ok": True, "message": why}
 
 
+@router.post("/intelligence/rollback")
+def rollback(body: ConfirmIn):
+    ok, why = pipe().intelligence.rollback()
+    if not ok:
+        raise HTTPException(409, why)
+    return {"ok": True, "message": why}
+
+
 @router.get("/analytics")
 def analytics():
     return pipe().analytics() | {"balance": round(ENGINE.broker.balance, 2),

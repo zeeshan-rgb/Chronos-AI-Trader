@@ -384,6 +384,9 @@ const S = {
       <div class="tiles">${tile('trades', d.overall.trades)}${tile('won', pct(d.overall.win_rate))}
         ${tile('average result', signed(d.overall.expectancy_r, 2, 'R'))}${tile('95% range of the average', range(d.overall.expectancy_ci95))}
         ${tile('profit factor', num(d.overall.profit_factor))}</div>` : ''}
+      ${d.setups && d.setups.length ? h`<h3>Is a setup getting worse?</h3><p>This only warns you. It never switches a setup off.</p>
+        ${table(d.setups, [['Setup', s => words(s.strategy)], ['Trades', s => s.trades, 1], ['Average result', s => sign(s.average_r, 2, 'R'), 1],
+          ['', s => tag(s.state, { ok: 'good', 'too few': 'amber' }[s.state] || 'bad')], ['Why', s => s.why]], '')}` : ''}
       <h3>By strategy</h3>${groups(d.by_strategy, 'Strategy')}<h3>By market condition</h3>${groups(d.by_regime, 'Condition')}
       <h3>By where the idea came from</h3>${groups(d.by_source, 'Source')}` },
 
@@ -396,7 +399,8 @@ const S = {
         ['Right', r => pct(r[1].accuracy, 1), 1], ['95% range', r => r[1].accuracy_ci95.map(x => pct(x)).join(' to '), 1],
         ['Brier', r => num(r[1].brier, 3), 1], ['Better than base rate', r => r[1].skill == null ? '--' : signed(100 * r[1].skill, 1, '%'), 1],
         ['Calibration error', r => pct(r[1].calibration_error, 1), 1],
-        ['', r => !r[1].enough_data ? tag('too few', 'amber') : r[1].drift && r[1].drift.worse ? tag('getting worse', 'bad') : tag('ok', 'good')]],
+        ['', r => !r[1].enough_data ? tag('too few', 'amber') : r[1].drift && r[1].drift.worse ? tag('getting worse', 'bad') : tag('ok', 'good')],
+        ['Change', r => r[1].drift && r[1].drift.now != null ? `${num(r[1].drift.before, 3)} to ${num(r[1].drift.now, 3)}` : 'too early', 1]],
         'No forecasts have been marked yet.')}
       ${Object.entries(d.models).filter(r => r[1].enough_data).map(r => h`<details><summary>Calibration of ${words(r[0])}</summary>
         ${table(r[1].calibration, [['Said "up"', b => pct(b.said), 1], ['Went up', b => pct(b.happened), 1], ['Times', b => b.n, 1]], '')}</details>`)}
@@ -405,7 +409,16 @@ const S = {
       <h3>Champion and challenger</h3><p>The challenger learns from new candles. The champion votes and only changes if you
         promote the challenger, which needs ${c.needed} shared forecasts and a clear gain.</p>
       <p>${c.why}${c.ci95 ? `. Brier gain ${c.improvement} (95% range ${c.ci95[0]} to ${c.ci95[1]})` : ''}</p>
-      ${c.can_promote ? btn('Promote challenger', 'promote', '', 'primary') : ''}`; } },
+      ${c.can_promote ? btn('Promote challenger', 'promote', '', 'primary') : ''}
+      ${d.rollback && d.rollback.promoted_at ? h`<h3>Undo the last promotion</h3><p>The challenger was promoted ${ago(d.rollback.promoted_at)}. The old model
+        still makes forecasts without voting, to show whether the change helped.</p>
+        <p>${d.rollback.gain == null ? `${d.rollback.n} shared forecasts so far; ${d.min_n} are needed to compare.`
+          : d.rollback.z >= 2 ? 'The new model does better than the old one.' : d.rollback.z <= -2 ? h`${tag('worse', 'bad')} The old model does better than the new one.`
+          : 'There is no clear difference yet.'}</p>
+        ${d.rollback.possible ? btn('Bring back the old model', 'rollback', '', 'danger') : h`<div class="note">${d.rollback.why}</div>`}` : ''}
+      ${d.inputs ? h`<h3>Has the market changed?</h3><p>${d.inputs.shifted.length ? `${d.inputs.shifted.length} of ${d.inputs.checked} inputs of the model look
+        different from before: ${d.inputs.shifted.slice(0, 6).map(x => words(x.input)).join(', ')}. The model may know less about a market like this.`
+        : `The ${d.inputs.checked} inputs of the model look the same as before.`}</p>` : h`<p class="meta">"Change" compares the newest forecasts with older ones. It needs 200 forecasts spread over enough separate hours.</p>`}`; } },
 
   skeptic: { name: 'Skeptic', every: 10000,
     top: () => h`<h2>Skeptic</h2><p>It looks for reasons not to take a trade. It uses fixed rules, never says a trade is good,
@@ -531,6 +544,8 @@ const A = {
   rule: async () => { await api('alerts/rules', { symbol: val('a-s'), kind: val('a-k'), level: opt('a-l') }); toast('Price alert added'); },
   unrule: id => api('alerts/rules/' + encodeURIComponent(id), null, 'DELETE'),
   ack: () => api('alerts/ack', {}),
+  rollback: async () => { if (confirm('Bring back the model from before the last promotion? The current one is kept as a backup.'))
+    toast((await api('intelligence/rollback', { confirm: true })).message); },
   promote: async () => { if (confirm('Let the challenger replace the champion? The old model is kept as a backup.'))
     toast((await api('intelligence/promote', { confirm: true })).message); },
   streak: async () => { if (confirm('Reset the count of losses in a row? New trades will be allowed again.'))

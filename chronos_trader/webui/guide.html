@@ -303,6 +303,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>Average result</td><td>The usual result of one trade. -0.63R means it lost 63% of what it risked.</td></tr>
 <tr><td>95% range of the average</td><td>Where the true average probably is. If it goes from below 0 to above 0, nobody can say yet if it works.</td></tr>
 <tr><td>Profit factor</td><td>Money won divided by money lost. Above 1 is good. 0.00 means no wins yet.</td></tr>
+<tr><td>Is a setup getting worse?</td><td>Warns when a setup clearly loses, does worse than before, or does worse than its saved study. It needs 20 closed trades on 5 different days. It never switches a setup off.</td></tr>
 <tr><td>By strategy</td><td>Results for each <a href="#setups">kind of setup</a>.</td></tr>
 <tr><td>By market condition</td><td>Results when the market was rising (BULL), falling (BEAR), moving sideways (RANGING) or jumpy (HIGH VOL).</td></tr>
 <tr><td>By where the idea came from</td><td><b>Auto</b> means Chronos placed it. <b>Manual</b> means you did.</td></tr>
@@ -331,6 +332,10 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>Better than base rate</td><td>Compared with always giving the average answer. Plus is better, minus is worse.</td></tr>
 <tr><td>Calibration error</td><td>Does "70% sure" really come true 70% of the time? Lower is better.</td></tr>
 <tr><td>too few</td><td>Fewer than 100 guesses. Do not trust the numbers yet.</td></tr>
+<tr><td>Change</td><td>The Brier score before and now. "Too early" means there are not enough guesses from separate hours to compare.</td></tr>
+<tr><td>getting worse</td><td>The newest guesses are clearly worse than the older ones. A strong case also rings an alert. Nothing is changed for you.</td></tr>
+<tr><td>Bring back the old model</td><td>Shown after you promote a challenger. It puts the earlier model back and keeps the other one as a backup.</td></tr>
+<tr><td>Has the market changed?</td><td>Lists the numbers the model reads that look different from before. It is a reason to be careful, not proof of a mistake.</td></tr>
 </table></div>
 <div class="box"><b>Example.</b> Groq shows 100% right, but from one guess. One lucky coin toss is also 100%.</div>
 <h3 id="skeptic">Skeptic: why not to trade</h3>

@@ -97,8 +97,8 @@ bar except news; nothing is proven.
 | --- | --- | --- |
 | Forecast tracking with 6-bar horizon | `core/intelligence.py` | Built. |
 | Champion and challenger, manual promotion with minimum sample | `core/intelligence.py`, `chronos_brain.py` | Built. |
-| Drift detection | `intelligence` | Partial: a `drift` field exists but is not computed. |
-| Rollback | | Missing (promotion is one-way). |
+| Drift detection | `intelligence` | Built in E6 (`core/decline.py`). Correction: the audit said `drift` was not computed; it was, from 200 forecasts, but it counted forecasts of the same hour as separate evidence. |
+| Rollback | `core/intelligence.py` | Built in E6. It was missing at the audit. |
 
 ### Execution path (section 4 of the prompt)
 
@@ -130,7 +130,7 @@ Health. Data freshness is shown per candidate, not per screen.
 3. **Correlation** is approximate; two highly correlated non-forex positions
    in different asset classes are not seen as related.
 4. **Duplicate and missing candles** are not reported.
-5. **Drift** field is never filled.
+5. **Drift**: corrected in E6; see the table above.
 6. **Gemini** has never been tested with a real key.
 7. **MT5 bridge** caps every order at 0.10 lots, so share orders are refused.
 8. The 2026-12-22 live crash (access violation in `VCRUNTIME140.dll`) is

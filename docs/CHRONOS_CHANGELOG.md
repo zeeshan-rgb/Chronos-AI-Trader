@@ -5,6 +5,16 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-23
 
+- Evolution Phase E6: `core/decline.py` checks whether council members'
+  forecasts or a setup's closed trades are getting worse, once an hour, and rings
+  a "learning" alert at most once a week for the same thing. A promotion can be
+  undone (`POST /api/v2/intelligence/rollback`, button on the AI Council screen);
+  the replaced model is kept and keeps forecasting without a vote, so the two can
+  be compared. The screen also shows when the model's inputs look different from
+  before. Warnings only: no setup is switched off and no trade rule changed.
+- Fix: forecasts made in the same hours were counted as separate evidence. The
+  "getting worse" mark and the promotion rule now count them as one block, so
+  both need more hours of data than before.
 - Evolution Phase E5: `stories.py` joins repeated headlines, drops old articles
   and pages that are not news, and matches stories to markets. Its score is a new
   watch-only council member (`news_v2`). `events.py` adds India's rate, inflation

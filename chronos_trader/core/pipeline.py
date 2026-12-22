@@ -9,7 +9,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from .. import config, council, market_hours, news
-from . import entry, marketdata, scanner, timemachine as tm
+from . import decline, entry, marketdata, scanner, skeptic, timemachine as tm
 from .alerts import Alerts
 from .contracts import TradeCandidate, TradePerformance, new_id
 from .gateway import AUTO, Gateway, Refused, news_block
@@ -35,6 +35,7 @@ class Pipeline:
         self.sims = {}                      # running simulations by key
         self.last_scan = {"ts": None, "checked": 0, "skipped": {}, "found": 0}
         self.threads = []
+        self.checked_decline = 0.0
         self.alerts.sinks.append(
             lambda a: engine.act("skip" if a["severity"] == "warn" else "signal",
                                  f"ALERT {a['kind']}: {a['message']}"))
@@ -396,6 +397,16 @@ class Pipeline:
             self.engine.live_lessons += 1
             self.engine.act("chronos", f"{x['symbol']} moved {x['move_pct']:+.2f}%: the council "
                             f"was {ok}; the challenger model learned from it")
+        if time.time() - self.checked_decline > 3600:
+            self.checked_decline = time.time()
+            decline.ring(self.alerts, self.intelligence.report()["models"], self.setups(),
+                         time.time())
+
+    def setups(self):
+        """Is a setup losing, getting worse, or doing worse than its saved study?
+        Studies are kept per timeframe; the current Bot TF is used."""
+        rows = [r for r in self.store.list("performance", limit=5000)]
+        return decline.setups(rows, lambda s: skeptic.study_of(self.store, s, self.engine.interval))
 
     def analytics(self):
         """Closed paper trades by strategy, regime and source, and the curve."""
@@ -408,7 +419,7 @@ class Pipeline:
             curve.append({"t": r["closed_at"], "pnl": round(total, 2)})
         as_trades = [{**r, "r": r["r_multiple"]} for r in rs]
         return {"overall": tm.metrics([r["r"] for r in as_trades]),
-                "by_strategy": tm.group(as_trades, "strategy"),
+                "by_strategy": tm.group(as_trades, "strategy"), "setups": self.setups(),
                 "by_regime": tm.group(as_trades, "regime"),
                 "by_source": tm.group(as_trades, "source"),
                 "total_pnl": round(total, 2), "costs": round(sum(r["costs"] for r in rows), 2),

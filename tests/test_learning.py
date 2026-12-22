@@ -35,8 +35,8 @@ class Learning(unittest.TestCase):
                     c.execute("INSERT INTO predictions(ts,symbol,interval,regime,model,score,prob,"
                               "price,horizon,group_id,resolved,went_up,move_pct) VALUES "
                               "(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                              (k, "BTCUSDT", "5m", "RANGING", m, 0, p, 100, 1800, f"g{k}",
-                               k + 1, int(up), 0.1))
+                              (k * 1800, "BTCUSDT", "5m", "RANGING", m, 0, p, 100, 1800, f"g{k}",
+                               k * 1800 + 1, int(up), 0.1))
 
     def test_votes_are_recorded_then_scored(self):
         self.assertTrue(self.i.record(verdict()))

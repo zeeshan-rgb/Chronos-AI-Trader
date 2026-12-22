@@ -11,7 +11,7 @@ import time
 KINDS = ("candidate", "entry_confirmed", "entry_expired", "stop_near", "stop_hit",
          "target_hit", "breakeven", "trailing", "news", "market_close", "daily_limit",
          "execution_failure", "emergency_halt", "price", "position_closed", "data",
-         "reconcile", "blocked")
+         "reconcile", "blocked", "learning")
 
 
 class Alerts:

@@ -147,3 +147,24 @@ was viewed in a separate copy without browser errors.
 
 Not tested: whether `news_v2` predicts better than `news`, and a real week with
 more than 10 big events (this one has 4; the fix is tested with invented events).
+
+## Evolution Phase E6 (2026-12-23)
+
+`python run_tests.py`: **285 tests in 13 groups**. In the full run,
+`test_portfolio` (1 test) and `test_research` failed while the PC was short of
+memory and busy with other programs. Both passed unchanged when run again apart
+from the rest, so every test has passed, but not all in one run.
+New group `test_decline` (15): a real decline is found, improvement and no change
+rarely raise an alarm (200 random histories each), forecasts made together count
+once, each setup warning, a rollback restores exactly what voted before, two
+promotions are undone in order, a damaged backup changes nothing, forecasts from
+the same hours cannot allow a promotion, an alert rings once a week.
+
+Checked on a copy of the real history: 488 marked forecasts, but from too few
+separate hours, so drift says "too early" for every member. Each of the six
+setups has 1 to 3 closed trades and says "too few". No alert rang. Both screens
+were viewed in the copy without new browser errors; the undo section was shown with
+a pretend promotion.
+
+Not tested: a real promotion or rollback, and whether the warnings come early
+enough to be useful.
