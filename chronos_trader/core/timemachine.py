@@ -95,7 +95,45 @@ def metrics(rs, seed=0):
         "recovery_factor": _r(a.sum() / dd) if dd else None,
         "max_consecutive_losses": worst,
         "distribution_r": {f"p{q}": _r(np.percentile(a, q)) for q in (5, 25, 50, 75, 95)},
+        # per trade, not annualised: average R over its spread (Sharpe) or
+        # over the spread of losses only (Sortino)
+        "sharpe_per_trade": _ratio(a.mean(), a.std(ddof=1)) if n > 1 else None,
+        "sortino_per_trade": _ratio(a.mean(), math.sqrt(float((np.minimum(a, 0) ** 2).mean())))
+        if n > 1 else None,
     }
+
+
+def _ratio(top, bottom):
+    return _r(top / bottom) if bottom and bottom > 1e-12 else None
+
+
+def time_metrics(trades):
+    """Results by calendar day (UTC, by closing time) and Calmar. Needs the
+    'closed' time and 'r' of each trade. Nothing is annualised except Calmar,
+    which is total R per year over the deepest drop in R."""
+    if not trades:
+        return {"days": 0}
+    by = {}
+    for t in sorted(trades, key=lambda t: t["closed"]):
+        by.setdefault(int(t["closed"] // 86400), []).append(t["r"])
+    days = np.array([sum(v) for v in by.values()], float)
+    span = (max(t["closed"] for t in trades) - min(t["opened"] for t in trades)) / 86400
+    curve = np.concatenate([[0.0], np.cumsum([t["r"] for t in
+                                              sorted(trades, key=lambda t: t["closed"])])])
+    dd = float((np.maximum.accumulate(curve) - curve).max())
+    years = span / 365.25
+    out = {
+        "days": len(days), "span_days": _r(span),
+        "avg_r_per_active_day": _r(days.mean()),
+        "positive_days": round(float((days > 0).mean()), 4),
+        "sharpe_per_active_day": _ratio(days.mean(), days.std(ddof=1)) if len(days) > 1 else None,
+        "sortino_per_active_day": _ratio(days.mean(), math.sqrt(float(
+            (np.minimum(days, 0) ** 2).mean()))) if len(days) > 1 else None,
+        "calmar": _ratio(curve[-1] / years, dd) if span >= 30 else None,
+    }
+    if span < 30:
+        out["note"] = "Calmar needs at least 30 days of trades"
+    return out
 
 
 def _r(x):
@@ -213,7 +251,7 @@ def replay(asset, bars, interval, source, trace_id=None, trades=None):
     taken = one_at_a_time(trades)
     m = metrics([t["r"] for t in taken])
     m.update(candles=len(bars), start=bars[0]["t"], end=bars[-1]["t"], interval=interval,
-             source=source, by_strategy=group(taken, "strategy"),
+             source=source, by_day=time_metrics(taken), by_strategy=group(taken, "strategy"),
              by_regime=group(taken, "regime"), exits=count(taken, "reason"),
              curve=[_r(x) for x in np.cumsum([t["r"] for t in taken])][-400:])
     warn = []

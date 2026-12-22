@@ -60,3 +60,33 @@ Real prices from Binance and Yahoo, scratch data folder, about 15 minutes:
 
 Ready for paper trading. Not ready for real money: the bridge is untested, the
 paper record is a handful of trades, and no study shows an edge after costs.
+
+## Evolution baseline (2026-12-22, commit `b76c6f5`)
+
+Run before any evolution change, each group in its own process.
+
+| Group | Tests | Result |
+| --- | --- | --- |
+| earnings | 8 | pass |
+| learning | 24 | pass |
+| llm | 12 | pass |
+| market | 32 | pass |
+| orders | 58 | pass |
+| security | 25 | pass |
+| simulation | 22 | pass |
+| **Total** | **181** | **all pass** |
+
+Checked by hand the same day: an MT5 demo order (CADCHF) filled with its stop
+and target, and Chronos matched the position.
+
+## Evolution Phase E1 (2026-12-22)
+
+196 tests, all pass: the 181 above plus 15 in `tests/test_research.py`
+(ratios by hand, Holm by hand, best of 40 random setups is not called an edge,
+exact repeat from saved candles, changed candles noticed, database upgrade with
+backup, look-ahead on 12 setups, a peeking setup is caught).
+
+One older test changed: the backup test expected the file name for schema 1. It
+now follows the current schema and also checks the data inside the backup.
+
+Not finished at the time of writing: the first 39-market study on real data.

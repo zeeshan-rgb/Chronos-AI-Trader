@@ -31,3 +31,27 @@ controls that can refuse it.
 - A longer paper-trading run: at least 30 closed trades before judging anything.
 - 300 marked forecasts before the challenger model can be judged.
 - Real-money trading stays off. No study so far shows an edge after costs.
+
+# Chronos Evolution: roadmap (from 2026-12-22)
+
+Based on `CHRONOS_EVOLUTION_AUDIT.md`. The Chronos 2.0 phases above stay as
+they are. Each evolution phase keeps the same gate: tests for new behaviour,
+the whole suite passing, nothing existing broken. No phase turns on real money.
+
+| Phase | Delivers | Builds on | Acceptance | Status |
+| --- | --- | --- | --- | --- |
+| E0 Audit | Audit, this roadmap, integration register, changelog | all | Documents written; suite passes | Done |
+| E1 Quant research foundation | Experiment registry (dataset fingerprint, code version, parameters, costs, seed, results); study tool inside the package; Sharpe, Sortino, Calmar, daily returns; multiple-testing and overfitting checks; look-ahead tests per setup | `core/timemachine.py`, `core/store.py` | Same inputs give the same stored result; a deliberately leaky setup is caught; the 2026-12-22 study can be re-run from the repository | Built and tested; the first full real-data run is not finished. The method of the 2026-12-22 study can be re-run, but not that exact run: its scripts and candles were not kept |
+| E2 Data quality | Duplicate and missing candle reports; provider health record (success, latency, last error); provider adapter interface without changing `feeds.get_*` callers | `feeds.py`, `core/marketdata.py` | Tests with duplicated, gapped and late series; existing callers unchanged | Planned |
+| E3 Portfolio intelligence | Measured return correlation in the correlation rule; sector map; exposure by currency and class; stress test of open positions | `core/risk.py` | Two highly correlated positions are blocked even across classes; old rule still applies as a floor | Planned |
+| E4 Skeptic and evidence | A deterministic skeptic step that lists reasons against each trade (regime, events, spread, weak history, data warnings) and can veto; structured evidence per council vote; optional LLM skeptic with timeout and fallback | `council.py`, `core/pipeline.py` | Skeptic veto blocks auto trades; it can never turn a BLOCK into PASS; provider failure leaves the decision deterministic | Planned |
+| E5 News and macro | Duplicate story detection, source reliability, India events (RBI, CPI), event-to-asset relevance | `news.py`, `earnings.py` | Duplicates collapse; restrictions tested by time and currency | Planned |
+| E6 Learning | Drift measure, rollback of a promotion, strategy degradation alerts | `core/intelligence.py` | Drift computed on stored forecasts; rollback restores the previous champion | Planned |
+| E7 Order book | Only after weeks of real recorded data: imbalance, depth, sweeps | `micro/` | Real data present; features labelled real, not proxy | Waits for data |
+| E8 Dashboard | Research Lab, Portfolio, System Health screens; freshness on every screen | `webui/desk.js`, `api_v2.py` | Every number traced to stored data | Planned |
+| E9 Full validation | Regression, history, paper and demo results, security review, release notes | all | After the 1h paper run (30 trades) and MT5 demo run | Waits for runs |
+
+Rules for the running tests: E1 to E3 must not change live trading settings
+while the 1h paper run and the MT5 demo run are going. Anything that changes
+how live trades are chosen (E3, E4) is switched on only after those runs
+finish, or is recorded as a change in the test.

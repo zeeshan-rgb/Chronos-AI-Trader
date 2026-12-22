@@ -212,7 +212,11 @@ class Storage(unittest.TestCase):
         store_mod.MIGRATIONS = real + ["ALTER TABLE kv ADD COLUMN note TEXT;"]
         s2 = Store(path)
         self.assertEqual(s2.kv_get("a"), 1)
-        self.assertTrue((config.DATA_DIR / "m.db.v1.bak").exists())
+        bak = config.DATA_DIR / f"m.db.v{len(real)}.bak"
+        self.assertTrue(bak.exists())
+        old = sqlite3.connect(bak)
+        self.assertEqual(old.execute("SELECT v FROM kv WHERE k='a'").fetchone()[0], "1")
+        old.close()
         store_mod.MIGRATIONS = real
         with self.assertRaisesRegex(RuntimeError, "newer"):
             Store(path)

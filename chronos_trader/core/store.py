@@ -8,7 +8,6 @@ Durable storage for the trading core (SQLite, data_store/chronos_v2.db).
 """
 import hashlib
 import json
-import shutil
 import sqlite3
 import threading
 import time
@@ -52,6 +51,14 @@ MIGRATIONS = [
     CREATE TABLE receipts (key TEXT PRIMARY KEY, ts REAL);
     CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT, ts REAL);
     """,
+    # 2: research experiments (core/research.py), one row per study, never edited
+    """
+    CREATE TABLE experiments (
+        id TEXT PRIMARY KEY, created REAL NOT NULL, kind TEXT NOT NULL,
+        name TEXT, code_version TEXT, rules_hash TEXT, seed INTEGER,
+        verdict TEXT, body TEXT NOT NULL);
+    CREATE INDEX idx_exp_created ON experiments(created);
+    """,
 ]
 
 
@@ -89,8 +96,12 @@ class Store:
                 raise RuntimeError(f"{self.path} was written by a newer Chronos "
                                    f"(schema {have}); not touching it")
             if 0 < have < len(MIGRATIONS):
-                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                shutil.copy2(self.path, f"{self.path}.v{have}.bak")
+                # SQLite's own backup: whole even if another process is writing
+                bak = sqlite3.connect(f"{self.path}.v{have}.bak")
+                try:
+                    conn.backup(bak)
+                finally:
+                    bak.close()
             for n in range(have, len(MIGRATIONS)):
                 conn.executescript(
                     f"BEGIN;{MIGRATIONS[n]};PRAGMA user_version={n + 1};COMMIT;")
@@ -181,6 +192,29 @@ class Store:
             c.execute("DELETE FROM receipts WHERE ts < ?", (time.time() - keep_sec,))
             return c.execute("INSERT OR IGNORE INTO receipts VALUES (?,?)",
                              (key, time.time())).rowcount == 1
+
+    # ------------------------------------------------ research experiments
+    def add_experiment(self, rec):
+        """Store one finished experiment. Records are never changed later; a
+        re-run is a new record that names the one it repeats."""
+        with self.db() as c:
+            c.execute("INSERT INTO experiments VALUES (?,?,?,?,?,?,?,?,?)",
+                      (rec["id"], rec["created"], rec["kind"], rec.get("name", ""),
+                       rec["code_version"], rec["rules_hash"], rec.get("seed"),
+                       rec.get("verdict", ""), json.dumps(rec, sort_keys=True)))
+        return rec["id"]
+
+    def experiment(self, eid):
+        with self.db() as c:
+            r = c.execute("SELECT body FROM experiments WHERE id=?", (eid,)).fetchone()
+        return json.loads(r["body"]) if r else None
+
+    def experiments(self, limit=50):
+        with self.db() as c:
+            rows = c.execute("SELECT id,created,kind,name,code_version,rules_hash,seed,"
+                             "verdict FROM experiments ORDER BY created DESC LIMIT ?",
+                             (limit,)).fetchall()
+        return [dict(r) for r in rows]
 
     # ------------------------------------------------ open positions
     def save_positions(self, positions):

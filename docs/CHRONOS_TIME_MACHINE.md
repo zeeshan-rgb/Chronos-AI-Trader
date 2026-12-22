@@ -70,3 +70,32 @@ Since then a trade is skipped when its costs are more than 10% of its risk
 (`MAX_COST_PCT_OF_RISK`). In this test that rule would have kept about 15% of
 the 5m trades (average -0.06R) and about 69% of the 1h trades (-0.05R).
 It makes losses smaller. It does not make the setups profitable.
+
+## Repeatable studies (`core/research.py`)
+
+Run in a terminal in the Chronos folder:
+
+```powershell
+.venv\Scripts\python.exe -m chronos_trader.core.research study --intervals 1h --symbols BTCUSDT,EURUSD
+.venv\Scripts\python.exe -m chronos_trader.core.research list
+.venv\Scripts\python.exe -m chronos_trader.core.research rerun <experiment id>
+```
+
+Without `--symbols` it uses 39 markets, which takes a long time.
+
+- **Record.** Each study saves its exact candles (named by SHA-256), the code
+  version, a hash of the rule files, parameters, costs, seed, pass marks and
+  results. `rerun` uses the saved candles and says whether the results match.
+- **Pass marks, fixed before the run.** Positive in the older 60% and the newest
+  40% of trades; the newest part has at least 30 trades and a 95% range above
+  zero when whole days are resampled; still significant (5%) after Holm
+  correction for every setup tried; deflated Sharpe ratio of at least 0.95.
+- **Look-ahead check.** Later candles are changed and earlier decisions must stay
+  the same. Tests cover the 12 setups a replay can produce, and a setup that
+  peeks on purpose is caught. `order_flow` needs live order data and is not covered.
+- **Ratios.** Sharpe and Sortino are per trade or per active day and are not
+  annualised. Calmar needs at least 30 days of trades.
+
+The 2026-12-22 large test above was made with earlier scripts that were not
+kept. Its method is rebuilt here from the notes; its exact numbers cannot be
+reproduced.
