@@ -200,6 +200,8 @@ const S = {
       <label>Stop value<input id="x-v" type="number" step="any" min="0"></label>
       <label>Target in R<input id="x-t" type="number" step="0.1" min="0.5"></label>
       <label>Time limit, minutes<input id="x-m" type="number" min="1"></label>
+      <label>Send to<select id="x-a"><option value="paper">paper</option>
+        <option value="mt5">MT5 demo</option></select></label>
       ${btn('Prepare order', 'exitplan', '', 'primary')}</div>`,
     load: async () => [await api('candidates'), await (await fetch('/api/status')).json()],
     view: ([d, s]) => { const el = $('x-c'), ok = d.candidates.filter(c => c.status === 'confirmed');
@@ -394,7 +396,7 @@ const A = {
   chart: s => openViewer(s),
   ticket: id => makeTicket(id),
   exitplan: () => { if (!val('x-c')) throw new Error('no confirmed setup to plan for');
-    return makeTicket(val('x-c'), { stop_rule: val('x-r') || undefined, stop_value: opt('x-v'),
+    return makeTicket(val('x-c'), { adapter: val('x-a'), stop_rule: val('x-r') || undefined, stop_value: opt('x-v'),
       target_r: opt('x-t'), max_hold_min: opt('x-m') }); },
   approve: async id => { const o = cache[id];
     const r = await api(`orders/${id}/approve`, { fingerprint: o.fingerprint }); picked = id;

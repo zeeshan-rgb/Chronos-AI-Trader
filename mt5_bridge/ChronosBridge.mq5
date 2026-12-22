@@ -238,9 +238,12 @@ void Sync()
       if(ticket==0) continue;
       string symbol = PositionGetString(POSITION_SYMBOL);
       string id = FullId(PositionGetString(POSITION_COMMENT));
-      if(id=="") id = "manual-"+IntegerToString((long)ticket);
+      // the position number equals the ticket of the order that opened it,
+      // so Chronos still knows the position if the broker changes the comment
+      string number = IntegerToString(PositionGetInteger(POSITION_IDENTIFIER));
+      if(id=="") id = "manual-"+number;
       double units = PositionGetDouble(POSITION_VOLUME)*SymbolInfoDouble(symbol,SYMBOL_TRADE_CONTRACT_SIZE);
-      pos += (pos==""?"":",")+"{\"id\":\""+id+"\",\"symbol\":\""+UnmapSymbol(symbol)+
+      pos += (pos==""?"":",")+"{\"id\":\""+id+"\",\"ticket\":\""+number+"\",\"symbol\":\""+UnmapSymbol(symbol)+
              "\",\"side\":\""+(PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?"BUY":"SELL")+
              "\",\"qty\":"+Num(units)+",\"entry\":"+Num(PositionGetDouble(POSITION_PRICE_OPEN))+
              ",\"sl\":"+Num(PositionGetDouble(POSITION_SL))+",\"tp\":"+Num(PositionGetDouble(POSITION_TP))+

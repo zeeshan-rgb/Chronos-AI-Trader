@@ -525,6 +525,21 @@ class MT5(unittest.TestCase):
         self.g.close_mt5(t["id"])
         self.assertEqual(self.g.mt5_commands()[0]["action"], "CLOSE")
 
+    def test_a_rewritten_comment_does_not_close_the_trade(self):
+        config.MT5_ENABLED = True
+        self.sync()
+        t = self.ticket()
+        self.p.approve(t["id"], t["fingerprint"])
+        self.g.mt5_commands()
+        self.g.mt5_ack({"id": t["id"], "ok": True, "price": 100.1, "qty": 5, "ticket": "77"})
+        with self.p.store.db() as c:
+            c.execute("UPDATE orders SET updated=updated-60")
+        held = {"symbol": "BTCUSDT", "side": "BUY", "qty": 5, "entry": 100.1, "sl": 99}
+        self.sync(positions=[held | {"id": "manual-77", "ticket": "77"}])
+        self.assertEqual(self.g.order(t["id"])["state"], "filled")
+        self.sync(positions=[])                              # gone at the broker
+        self.assertEqual(self.g.order(t["id"])["state"], "closed")
+
     def test_auto_never_reaches_mt5(self):
         config.MT5_ENABLED = self.e.auto_trade = True
         self.sync()

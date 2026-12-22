@@ -84,6 +84,9 @@ Known limits:
 - MT5 positions leave only through the broker's stop or target, or your click on
   Close. Partial exits and trailing exist only on paper.
 - Broker symbol names can differ; edit `MapSymbol` in the file.
+- If a broker rewrites a position's comment, Chronos still finds the position by
+  its MT5 position number.
+- To send an order to MT5, choose **Send to: MT5 demo** in the Exit Planner.
 - `LotCap` (0.10) limits every order.
 - An order without an answer becomes "unknown" with an alert. Check MT5 before
   you try again.

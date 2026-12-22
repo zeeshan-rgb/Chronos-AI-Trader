@@ -587,6 +587,7 @@ class Gateway:
             if side in ("BUY", "SELL") and q and e:
                 a = asset_of(sym)
                 pos.append({"id": str(p.get("id", ""))[:40], "symbol": sym, "side": side,
+                            "ticket": str(p.get("ticket", ""))[:40],
                             "qty": q, "entry": e, 
                             # no stop at the broker: count the whole position as at risk
                             "sl": _num(p.get("sl")) or (0.0 if side == "BUY" else 2 * e),
@@ -599,10 +600,14 @@ class Gateway:
             "ts": time.time(), "demo": body.get("demo") is True, "equity": num("equity"),
             "balance": num("balance"), "currency": str(body.get("currency", ""))[:8],
             "day_pnl": num("day_pnl"), "week_pnl": num("week_pnl"), "positions": pos})
+        # a broker may rewrite the comment that carries our id; the position
+        # number it gave when the order filled still finds the position
         held, now = {p["id"] for p in pos}, time.time()
+        tickets = {p["ticket"] for p in pos if p["ticket"]}
         for o in self.orders(("sent", "unknown", "filled"), adapter="mt5"):
+            ref = str((o.get("result") or {}).get("broker_ref") or "")
             if o["state"] == "filled":
-                if o["id"] not in held and now - o["updated"] > 20:
+                if o["id"] not in held and ref not in tickets and now - o["updated"] > 20:
                     self.closed(o["id"], o["trace_id"], "closed at the broker",
                                 {"order": o["id"], "pnl": known.get(o["id"])})
                     self.alerts.ring("position_closed", o["id"], f"{o['symbol']} closed on MT5",
