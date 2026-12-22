@@ -201,7 +201,10 @@ class Pipeline:
 
     def _confirmed(self, cand):
         threading.Thread(target=self._quiet_sim, args=(cand,), daemon=True).start()
+        # only setups on the current Bot TF: ones left over from before a
+        # timeframe change wait for you instead
         if self.engine.auto_trade and cand.setup_score >= AUTO_MIN_SCORE \
+                and cand.interval == self.engine.interval \
                 and cand.council.get("agrees", True) and not cand.news.get("event"):
             self.auto(cand)
 

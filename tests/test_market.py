@@ -246,6 +246,7 @@ class Automatic(unittest.TestCase):
         MARKET.set("BTCUSDT", breakout_rows(now, [1.0042])[0])
         MARKET.set("BTCUSDT", walk(n=20, interval="30m"), "30m")   # no higher trend
         e.auto_trade = auto
+        e.interval = changes.get("bot_tf", e.interval)
         if changes.get("killed"):
             e.pipeline.gateway.kill("test")
             e.auto_trade = True
@@ -262,6 +263,10 @@ class Automatic(unittest.TestCase):
 
     def test_off_waits_for_you(self):
         e, c = self.one_pass(False, score=80)
+        self.assertEqual((c.status, e.broker.positions), ("confirmed", {}))
+
+    def test_a_setup_from_another_timeframe_waits_for_you(self):
+        e, c = self.one_pass(True, score=80, bot_tf="1h")
         self.assertEqual((c.status, e.broker.positions), ("confirmed", {}))
 
     def test_weak_setups_and_a_halt_stop_it(self):
