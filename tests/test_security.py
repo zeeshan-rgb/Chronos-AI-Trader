@@ -133,6 +133,23 @@ class Auth(unittest.TestCase):
         self.assertIn("frame-ancestors 'none'", h["content-security-policy"])
 
 
+class Launcher(unittest.TestCase):
+    def test_restarts_stop_after_five_crashes_in_half_an_hour(self):
+        import run
+        now = 10_000.0
+        self.assertTrue(run.may_restart([], now))
+        self.assertTrue(run.may_restart([now - 60] * 4, now))
+        self.assertFalse(run.may_restart([now - 60] * 5, now))
+        self.assertTrue(run.may_restart([now - 31 * 60] * 5, now))   # old crashes
+
+    def test_crash_log(self):
+        import run
+        path = config.DATA_DIR / "crash_test.log"
+        run.note("Chronos stopped unexpectedly (exit code 0xc0000005)", path)
+        self.assertIn("0xc0000005", path.read_text(encoding="utf-8"))
+        run.note("never raises", config.DATA_DIR / "no" / "such" / "folder.log")
+
+
 class Kill(unittest.TestCase):
     def test_kill_cancels_and_blocks(self):
         e = reset()
