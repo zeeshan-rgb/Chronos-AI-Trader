@@ -144,9 +144,18 @@ void Open(string o)
    if(side!="BUY" && side!="SELL") { Ack(id,false,"",0,0,"bad side"); return; }
    if(!SymbolSelect(symbol,true)) { Ack(id,false,"",0,0,"symbol not at this broker: "+symbol); return; }
 
+   // a symbol just added to Market Watch has no price for a moment: wait up
+   // to 5 s for its first tick instead of failing the order
    MqlTick t;
-   if(!SymbolInfoTick(symbol,t) || TimeTradeServer()-t.time>60)
-     { Ack(id,false,"",0,0,"no fresh price"); return; }
+   bool fresh=false;
+   for(int i=0; i<20 && !fresh; i++)
+     {
+      fresh = SymbolInfoTick(symbol,t) && t.time>0 && TimeTradeServer()-t.time<=60;
+      if(!fresh) Sleep(250);
+     }
+   if(!fresh) { Ack(id,false,"",0,0,"no fresh price for "+symbol+" (last tick "+
+                    TimeToString(t.time,TIME_DATE|TIME_SECONDS)+", server "+
+                    TimeToString(TimeTradeServer(),TIME_DATE|TIME_SECONDS)+")"); return; }
    double price = side=="BUY" ? t.ask : t.bid;
    if(price<low || price>high) { Ack(id,false,"",0,0,"price left the approved band"); return; }
    if(side=="BUY" ? !(sl<price && tp>price) : !(sl>price && tp<price))

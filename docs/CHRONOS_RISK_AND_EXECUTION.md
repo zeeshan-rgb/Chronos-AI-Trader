@@ -87,7 +87,12 @@ Known limits:
 - If a broker rewrites a position's comment, Chronos still finds the position by
   its MT5 position number.
 - To send an order to MT5, choose **Send to: MT5 demo** in the Exit Planner.
-- `LotCap` (0.10) limits every order.
+- `LotCap` (0.10) limits every order. Shares trade in whole lots, so share orders
+  are refused while it is 0.10; use currency pairs for the demo.
+- A pair that MT5 is not showing yet is added, and the bridge waits up to 5 s
+  for its first price. "no fresh price" names the times it saw.
+- After changing the bridge file, compile it and restart MT5: a running chart
+  keeps the old copy.
 - An order without an answer becomes "unknown" with an alert. Check MT5 before
   you try again.
 
