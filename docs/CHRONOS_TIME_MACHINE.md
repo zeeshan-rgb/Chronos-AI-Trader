@@ -99,3 +99,24 @@ Without `--symbols` it uses 39 markets, which takes a long time.
 The 2026-12-22 large test above was made with earlier scripts that were not
 kept. Its method is rebuilt here from the notes; its exact numbers cannot be
 reproduced.
+
+### First repeatable study (2026-12-22, 1h, 39 markets)
+
+Experiment `exp_a22b8a5bbe2c4fe9`, code `052f931`, seed 1. 208 to 729 days of
+candles per market, 19,465 trades. Its repeat from the saved candles
+(`exp_aa6844d6904d4c19`) gave identical results.
+
+- **None of the 11 setups that traded passed.** The average was -0.07R after costs
+  (95% range -0.08 to -0.06, counting each trade separately). Costs were about
+  0.08R, so before costs the setups roughly broke even (+0.01R).
+- All 11 setups lost on average over the whole period. Only
+  `momentum_continuation` was positive in the newest part (+0.03R, 95% range
+  -0.06 to +0.11), and it lost in the older part.
+- Opening range breakout made no 1h trades; it needs candles of 15 minutes or less.
+- The market list is close to the large test above, not the same. The result agrees
+  with its 1h row (-0.08R).
+- The study does not apply the rules that skip trades (such as the 10% cost limit),
+  position sizing or the AI council.
+
+The candles, trades and record are on this computer only, in
+`data_store/studies/2026-12-22_1h` (not in Git).

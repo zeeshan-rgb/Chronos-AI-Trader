@@ -9,7 +9,8 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
   records, overfitting checks, look-ahead check); Sharpe, Sortino, Calmar and
   daily results in the Time Machine; database schema 2 (`experiments` table);
   the backup before a schema upgrade is now safe while Chronos is running.
-  How live trades are chosen did not change.
+  How live trades are chosen did not change. First repeatable study (39 markets,
+  1h): identical on repeat, no setup passed.
 - Evolution Phase 0: `CHRONOS_EVOLUTION_AUDIT.md`, evolution roadmap,
   integration register and this changelog. No code changed.
 - `b76c6f5` Guide: how to run the MT5 demo.

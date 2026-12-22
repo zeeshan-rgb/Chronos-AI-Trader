@@ -89,4 +89,5 @@ backup, look-ahead on 12 setups, a peeking setup is caught).
 One older test changed: the backup test expected the file name for schema 1. It
 now follows the current schema and also checks the data inside the backup.
 
-Not finished at the time of writing: the first 39-market study on real data.
+The first 39-market study on real data (1h, 19,465 trades) was repeated from its
+saved candles with identical results. No setup passed; see `CHRONOS_TIME_MACHINE.md`.
