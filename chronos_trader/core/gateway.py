@@ -13,11 +13,12 @@ candidate -> fresh data -> size -> risk PASS -> fingerprint -> ticket
 import hashlib
 import json
 import math
+import threading
 import time
 from datetime import datetime
 
 from .. import config, earnings, news
-from . import exits, marketdata, risk as risk_mod, sizing
+from . import exits, marketdata, portfolio, risk as risk_mod, sizing
 from .contracts import (ApprovalRecord, ExecutionResult, ExitPlan, OrderIntent,
                         TradeCandidate, new_id)
 from .instruments import asset_of, fx_to_account, spec_for
@@ -207,6 +208,32 @@ class Gateway:
             news_block=news_block(asset, now, config.RISK_LIMITS["news_blackout_min"]),
             used_margin=used, now=now), acct
 
+    # ---------------------------------------------------- similar trades
+    def similar_prices(self, adapter, symbol):
+        """Get the daily prices the rule needs. May be slow: call it before the
+        engine lock is taken. Does nothing unless the rule can block."""
+        if portfolio.mode() == "block":
+            portfolio.DAILY.warm([symbol] + [
+                p["symbol"] for p in self.adapters[adapter].positions()])
+
+    def similar_rule(self, ctx, symbol, side):
+        if portfolio.mode() == "block":
+            ctx.similar = portfolio.check(symbol, side, ctx.positions,
+                                          config.RISK_LIMITS["max_similarity"])
+
+    def _note_similar(self, oid, trace, symbol, side, positions):
+        """Report mode: write down what the rule would have said. It runs after
+        the ticket exists and cannot change it."""
+        try:
+            portfolio.DAILY.warm([symbol] + [p["symbol"] for p in positions])
+            r = portfolio.check(symbol, side, positions, config.RISK_LIMITS["max_similarity"])
+            self.store.event(trace, "similar", ("would pass: " if r["ok"] else "would block: ")
+                             + r["detail"] + " (report only)",
+                             {"order": oid, "symbol": symbol, "side": side,
+                              "would_block": not r["ok"], "rows": r["rows"]})
+        except Exception as e:
+            self.engine.log(f"similar-trades report failed: {type(e).__name__}")
+
     def _size_mult(self, cand):
         """Only ever makes a trade smaller."""
         from ..regime import REGIME_PARAMS
@@ -230,6 +257,8 @@ class Gateway:
         now = time.time()
         if now >= cand.expires_at:
             raise Refused("this setup has expired; wait for a fresh one")
+        self.similar_prices(adapter, cand.symbol)
+        now = time.time()
         asset = asset_of(cand.symbol)
         spec = spec_for(asset)
         acct = self.adapters[adapter].account()
@@ -267,6 +296,7 @@ class Gateway:
 
         with self.engine.lock:
             ctx, _ = self.context(adapter, asset, snap, now)
+            self.similar_rule(ctx, cand.symbol, cand.direction)
             L = config.RISK_LIMITS
             size = sizing.size(
                 cand.trace_id, spec, price, stop, ctx.capital,
@@ -314,6 +344,9 @@ class Gateway:
                          {"order": oid, "rules": verdict.rules})
         self.store.event(cand.trace_id, "ticket", f"{state} on {adapter}",
                          {"order": oid, "fingerprint": fp, "qty": size.qty})
+        if state != "blocked" and ctx.positions and portfolio.mode() == "report":
+            threading.Thread(target=self._note_similar, daemon=True, args=(
+                oid, cand.trace_id, cand.symbol, cand.direction, ctx.positions)).start()
         if state == "blocked":
             self.alerts.ring("blocked", oid, f"{cand.symbol} {cand.direction} blocked: "
                              f"{order['reason'][:200]}", "warn", cand.symbol, cand.trace_id)
@@ -424,6 +457,7 @@ class Gateway:
         intent, adapter = OrderIntent(**o["intent"]), self.adapters[o["adapter"]]
         asset = asset_of(intent.symbol)
         spec = spec_for(asset)
+        self.similar_prices(o["adapter"], intent.symbol)
         now = time.time()
         snap = marketdata.load(asset, o["interval"], now=now)
         fx = fx_to_account(spec.quote, now)
@@ -438,6 +472,7 @@ class Gateway:
                            f"{intent.price_low:.6g} to {intent.price_high:.6g}")
             else:
                 ctx, _ = self.context(o["adapter"], asset, snap, now)
+                self.similar_rule(ctx, intent.symbol, intent.side)
                 size = self._fixed_size(intent, spec, price, fx, ctx.capital)
                 verdict = risk_mod.evaluate(
                     intent.trace_id, symbol=intent.symbol, asset_type=intent.asset_type,

@@ -29,6 +29,7 @@ class Context:
     news_block: str = ""
     used_margin: float = 0.0
     now: float = 0.0
+    similar: dict | None = None     # portfolio.check(); None unless it may block
 
 
 def currency_bias(positions, extra=None):
@@ -143,6 +144,9 @@ def evaluate(trace_id, *, symbol, asset_type, side, entry, stop, target, size,
         what = f"{side} {asset_type} positions"
     rule("correlation", worst <= L["max_correlated"], f"{worst} {what}",
          L["max_correlated"], worst)
+    if ctx.similar is not None:      # an extra rule; the one above always applies
+        rule("similar trades", ctx.similar["ok"], ctx.similar["detail"],
+             ctx.similar["limit"], ctx.similar["actual"])
     streak = L["max_consecutive_losses"]
     rule("losing streak", ctx.loss_streak < streak,
          f"{ctx.loss_streak} losses in a row"

@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import config, data_health, feeds, market_hours, trader
-from .core import marketdata, risk as risk_mod, scanner, sizing
+from .core import marketdata, portfolio, risk as risk_mod, scanner, sizing
 from .core.gateway import Refused
 from .core.instruments import asset_of, fx_to_account, spec_for
 
@@ -246,15 +246,40 @@ def risk():
                     for o in pipe().gateway.orders(("blocked",), 15)]}
 
 
+@router.get("/portfolio")
+def portfolio_report():
+    """The open trades of each account as one portfolio. Missing daily prices
+    are fetched in the background and appear at a later call."""
+    limit, out, need = config.RISK_LIMITS["max_similarity"], {}, []
+    for name, a in pipe().gateway.adapters.items():
+        with ENGINE.lock:
+            pos, equity = [dict(p) for p in a.positions()], a.account()["equity"] or 0.0
+        if name != "paper" and not pos:
+            continue
+        cap = min(ENGINE.trade_capital, equity) if ENGINE.trade_capital > 0 else equity
+        need += [p["symbol"] for p in pos]
+        out[name] = portfolio.report(pos, cap, limit)
+    portfolio.DAILY.warm(need, wait=False)
+    notes = pipe().store.events_of("similar", 200)
+    return {"ts": time.time(), "mode": portfolio.mode(), "limit": limit, "accounts": out,
+            "tickets_checked": len(notes),
+            "would_block": sum(bool(n["data"].get("would_block")) for n in notes),
+            "notes": [{"ts": n["ts"], "symbol": n["data"].get("symbol"),
+                       "side": n["data"].get("side"), "message": n["message"]}
+                      for n in notes[:10]]}
+
+
 @router.post("/size")
 def size(body: SizeIn):
     """Calculator only: works out a size and what the risk check would say."""
     a = _asset(body.symbol)
     spec, now, L = spec_for(a), time.time(), config.RISK_LIMITS
+    pipe().gateway.similar_prices("paper", a["symbol"])
     snap = marketdata.load(a, ENGINE.interval)
     fx = fx_to_account(spec.quote)
     with ENGINE.lock:
         ctx, _ = pipe().gateway.context("paper", a, snap, now)
+        pipe().gateway.similar_rule(ctx, a["symbol"], body.side)
         s = sizing.size("calc", spec, body.entry, body.stop, ctx.capital,
                         body.risk_pct or min(ENGINE.risk_pct, L["max_risk_per_trade_pct"]), fx,
                         free_margin=ctx.equity - ctx.used_margin,

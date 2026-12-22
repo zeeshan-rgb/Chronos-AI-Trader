@@ -148,6 +148,13 @@ class Store:
             o["body"] = json.loads(o["body"])
         return {"trace_id": trace_id, "events": ev, "objects": ob}
 
+    def events_of(self, stage, limit=20):
+        """The newest audit rows of one stage, newest first."""
+        with self.db() as c:
+            rows = c.execute("SELECT ts,trace_id,message,data FROM events WHERE stage=? "
+                             "ORDER BY seq DESC LIMIT ?", (stage, limit)).fetchall()
+        return [dict(r) | {"data": json.loads(r["data"])} for r in rows]
+
     # ------------------------------------------------ contracts
     def put(self, obj, kind, status="", symbol="", oid=None):
         oid = oid or getattr(obj, "id", None) or f"{kind}:{obj.trace_id}"

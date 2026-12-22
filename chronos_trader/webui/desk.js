@@ -149,6 +149,25 @@ function ticket(o) {
 const cache = {};          /* orders by id, for approving exactly what was shown */
 let sizeOut = '', picked = '', traceOut = '', issues = null;
 
+const folio = (name, a, limit) => { const e = a.exposure, y = a.stress.past_year, m = r => h`<span class="${r.pnl < 0 ? 'down' : ''}">${usd(r.pnl)}</span>`;
+  const net = [['Net', r => signed(r.net_pct, 1, '%'), 1]];
+  return h`<h3>${name === 'mt5' ? 'MT5 demo' : 'Paper'} trades as one portfolio</h3>
+    ${a.waiting.length ? h`<div class="note">Still getting daily prices for ${a.waiting.join(', ')}.</div>` : ''}
+    <div class="tiles">${tile('open trades', a.trades)}${tile('pairs that are really one bet', a.alike)}
+      ${tile('if every stop is hit', usd(a.stress.stops.pnl))}
+      ${tile('worst day of the past year', y.worst_day == null ? '--' : h`${usd(y.worst_day)} (${signed(y.worst_day_pct, 1, '%')})`)}</div>
+    ${a.trades ? h`<details open><summary>Stress test: sudden bad moves</summary><p>Stops are ignored here, because prices can jump over them.
+        The moves are examples, not forecasts.</p>${table(a.stress.moves, [['What happens', r => r.name], ['Loss', m, 1], ['Of capital', r => signed(r.pct, 1, '%'), 1]],
+          'None of the example moves would lose money.')}
+        ${y.worst_day == null ? '' : h`<p>Replaying the last ${y.days} days with these trades: the worst day was ${new Date(y.worst_date * 1000).toLocaleDateString()},
+          and 1 day in 20 was ${usd(y.bad_day)} or worse.${y.left_out.length ? ` Left out, no daily prices: ${y.left_out.join(', ')}.` : ''}</p>`}</details>
+      <details open><summary>How alike the open trades are</summary>${table(a.pairs, [['First', r => h`${side(r.a_side)} <b>${r.a}</b>`],
+        ['Second', r => h`${side(r.b_side)} <b>${r.b}</b>`], ['Alike', r => r.same_bet == null ? '--' : pct(r.same_bet), 1],
+        ['', r => r.same_bet == null ? tag('unknown', 'amber') : r.same_bet >= limit ? tag('one bet', 'bad') : r.same_bet <= -limit ? tag('opposite bets', 'info') : tag('ok', 'good')]],
+        'Needs two open trades.')}</details>
+      <details><summary>Where the money is</summary>
+        ${table(e.groups, [['Group', r => r.name], ['Trades', r => r.trades, 1], ['Bought', r => '$' + num(r.bought), 1], ['Sold', r => '$' + num(r.sold), 1], ...net], '')}
+        ${table(e.currencies, [['Currency', r => r.name], ...net], 'No currency trades are open.')}</details>` : ''}`; };
 const S = {
   scanner: { name: 'Market Scanner', every: 5000,
     top: () => h`<h2>Market Scanner</h2><p>Checks the selected markets for 13 kinds of setup, on completed
@@ -267,8 +286,8 @@ const S = {
   risk: { name: 'Risk Dashboard', every: 5000,
     top: () => h`<h2>Risk Dashboard</h2><p>These limits are checked by code before every order, and again when it is
       sent. No AI opinion can override a block. Change them in .env.</p>`,
-    load: () => api('risk'),
-    view: d => h`${d.killed ? h`<div class="note">Trading is halted: ${d.killed}</div>` : ''}
+    load: async () => [await api('risk'), await api('portfolio').catch(() => null)],
+    view: ([d, f]) => h`${d.killed ? h`<div class="note">Trading is halted: ${d.killed}</div>` : ''}
       <div class="tiles">${tile('capital used for sizing', '$' + num(d.capital))}${tile('equity', '$' + num(d.equity))}
         ${tile('risk per trade', num(d.risk_per_trade_pct, 1) + '%')}</div>
       ${table(d.usage, [['Limit', u => u.name], ['Used', u => `${num(u.used, u.unit ? 2 : 0)}${u.unit} of ${u.limit}${u.unit}`, 1],
@@ -276,6 +295,12 @@ const S = {
           class="${p >= 100 ? 'bad' : p >= 70 ? 'amber' : ''}" style="width:${p}%"></i></div>`; }],
         ['', u => u.used >= u.limit ? tag('reached', 'bad') : u.used >= 0.7 * u.limit ? tag('close', 'amber') : tag('ok', 'good')]], '')}
       <div class="row">${btn('Reset losing streak', 'streak')}</div>
+      ${!f ? none('The portfolio view needs a restart of Chronos.') : h`${Object.entries(f.accounts).map(([k, a]) => folio(k, a, f.limit))}
+      <h3>Similar-trades check: ${{ report: 'reporting only', block: 'on', off: 'off' }[f.mode]}</h3><p>${f.mode === 'block'
+        ? `A new trade is refused when it is ${pct(f.limit)} or more alike with an open one.` : f.mode === 'report'
+        ? `It blocks nothing. It writes down which trades it would have refused at ${pct(f.limit)} alike or more.`
+        : 'It does not look at new trades.'} ${f.tickets_checked ? `Of the last ${f.tickets_checked} trades checked, it would have refused ${f.would_block}.` : ''}</p>
+      ${table(f.notes, [['When', n => ago(n.ts)], ['Trade', n => h`${side(n.side)} <b>${n.symbol}</b>`], ['Result', n => n.message]], 'No trades checked yet.')}`}
       <h3>Currency lean of open positions</h3>${Object.keys(d.currency_lean).length
         ? list(Object.entries(d.currency_lean).map(([k, v]) => `${k}: ${v > 0 ? 'net bought' : 'net sold'} (${Math.abs(v)})`)) : none('None.')}
       <h3>Waiting after a loss</h3>${Object.keys(d.cooldowns).length
@@ -494,7 +519,7 @@ async function draw() {
   if (box._html !== html || !box.childElementCount) {      /* keep opened details and hover alive */
     const open = [...box.querySelectorAll('details')].map(x => x.open);
     box.innerHTML = html; box._html = html;
-    [...box.querySelectorAll('details')].forEach((x, i) => { if (open[i]) x.open = true; });
+    [...box.querySelectorAll('details')].forEach((x, i) => { if (i < open.length) x.open = open[i]; });
   }
   if ($('d-trace')._html !== put(traceOut)) $('d-trace').innerHTML = $('d-trace')._html = put(traceOut);
 }

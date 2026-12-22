@@ -40,6 +40,8 @@ from chronos_trader.core.marketdata import STEP  # noqa: E402
 # the made-up trades here have tight stops; the cost rule has its own tests
 COST_LIMIT = config.RISK_LIMITS["max_cost_pct_of_risk"]
 config.RISK_LIMITS["max_cost_pct_of_risk"] = 1e9
+# writes audit rows from a thread; tests/test_portfolio.py turns it on
+config.SIMILAR_TRADES = "off"
 
 FX = {"USDJPY": 150.0, "USDINR": 85.0, "EURUSD": 1.1, "GBPUSD": 1.27}
 

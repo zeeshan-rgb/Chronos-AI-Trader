@@ -42,6 +42,7 @@ The council and the setup score are not inputs of the risk check.
 | `MIN_POSITION_VALUE` | 0.10 | the trade is worth less than this, in account money |
 | `MAX_OPEN_POSITIONS` | 6 | that many are open |
 | `MAX_CORRELATED_POSITIONS` | 2 | that many share a direction or a currency bet |
+| `MAX_SIMILARITY` | 0.70 | only with `SIMILAR_TRADES=block`: the trade is this much alike with an open one |
 | `MIN_REWARD_RISK` | 1.2 | the target is too close for the stop |
 | `MAX_CONSECUTIVE_LOSSES` | 5 | that many losses in a row, until you reset it |
 | `NEWS_BLACKOUT_MIN` | 15 | high-impact news for this currency is that near |
@@ -121,3 +122,23 @@ An alert creates a setup. It never places an order, not even with auto on.
 - With `CHRONOS_ALLOWED_HOSTS` set, everyone signs in with the token from
   `data_store\api_token.txt`. Use HTTPS. Never open the port straight to the
   internet.
+
+## Similar trades and the portfolio view (`core/portfolio.py`)
+
+`SIMILAR_TRADES` in `.env`:
+
+- `report` (default): after a ticket is made, Chronos writes down whether the
+  trade would have been refused. The ticket and the order do not change.
+- `block`: the risk check gets one more rule, "similar trades", when the ticket is
+  made and again when it is sent. The older correlation rule still applies, so
+  this can only be stricter. A market without enough daily prices (60 shared
+  days) counts as alike.
+- `off`: new trades are not looked at.
+
+How alike two markets are is the correlation of their daily moves over about one
+year. A sale of something that moves the opposite way counts as the same bet.
+Markets that close at different hours look a little less alike than they are.
+
+The stress test uses fixed example moves and a replay of the last year. Neither
+is a forecast. Both ignore stops, and changes in exchange rates of the profit
+itself are left out.

@@ -5,6 +5,11 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-23
 
+- Evolution Phase E3: `core/portfolio.py` measures how alike markets move from
+  daily prices, shows exposure by currency, type and group, and stress-tests the
+  open trades (Risk Dashboard, `GET /api/v2/portfolio`). The new "similar
+  trades" rule only reports (`SIMILAR_TRADES=report`); it blocks nothing until
+  it is set to `block`.
 - Evolution Phase E2: `data_health.py` reports repeated, missing, damaged and
   late candles and keeps a health record per price source (success, speed, last
   error; daily totals for 7 days). New Data Health screen and

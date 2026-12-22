@@ -59,6 +59,8 @@ RISK_LIMITS = {
     "max_open_risk_pct": _num("MAX_OPEN_RISK_PCT", 5.0, 0.1, 30.0),
     "max_open_positions": int(_num("MAX_OPEN_POSITIONS", 6, 1, 50)),
     "max_correlated": int(_num("MAX_CORRELATED_POSITIONS", 2, 1, 20)),
+    # used only with SIMILAR_TRADES=block: 1.0 means two markets move as one
+    "max_similarity": _num("MAX_SIMILARITY", 0.70, 0.30, 0.99),
     "max_notional_x": _num("MAX_NOTIONAL_X", 2.0, 0.1, 30.0),
     # one trade may not use up the money that the others need
     "max_position_pct": _num("MAX_POSITION_PCT", 33.0, 1.0, 3000.0),
@@ -68,6 +70,13 @@ RISK_LIMITS = {
     "max_consecutive_losses": int(_num("MAX_CONSECUTIVE_LOSSES", 5, 1, 50)),
     "news_blackout_min": _num("NEWS_BLACKOUT_MIN", 15, 0, 240),
 }
+
+# Trades that repeat a bet already open (core/portfolio.py):
+#   report = write down what would be blocked, change nothing (default)
+#   block  = refuse them        off = do not look
+SIMILAR_TRADES = os.getenv("SIMILAR_TRADES", "report").strip().lower()
+if SIMILAR_TRADES not in ("off", "report", "block"):
+    SIMILAR_TRADES = "report"
 
 # Network. Localhost unless a remote setup is configured on purpose.
 HOST = os.getenv("CHRONOS_HOST", "127.0.0.1")

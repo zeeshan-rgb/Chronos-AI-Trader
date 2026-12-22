@@ -103,3 +103,13 @@ trade check).
 Checked on live prices the same day: 8 markets on 1h and 5m. The only certain
 holes were two 1h Apple candles that Yahoo did not send (5 and 27 November).
 Currencies showed 6 "maybe missing" candles each on 1h.
+
+## Evolution Phase E3 (2026-12-23)
+
+234 tests, all pass: the 215 above plus 19 in `tests/test_portfolio.py`
+(similarity with known answers, gold and a gold fund blocked across types when
+switched on, the old rule still applies, report mode leaves the ticket and order
+unchanged, block mode checks again at sending, exposure and stress by hand).
+
+Checked on real daily prices with a copy of the open paper trades: SELL EURCHF
+and SELL GBPCHF were 77% alike; no other pair was above 26%.
