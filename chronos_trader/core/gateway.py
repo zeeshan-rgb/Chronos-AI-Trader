@@ -18,7 +18,7 @@ import time
 from datetime import datetime
 
 from .. import config, earnings, news
-from . import exits, marketdata, portfolio, risk as risk_mod, sizing
+from . import exits, marketdata, portfolio, risk as risk_mod, sizing, skeptic
 from .contracts import (ApprovalRecord, ExecutionResult, ExitPlan, OrderIntent,
                         TradeCandidate, new_id)
 from .instruments import asset_of, fx_to_account, spec_for
@@ -234,6 +234,37 @@ class Gateway:
         except Exception as e:
             self.engine.log(f"similar-trades report failed: {type(e).__name__}")
 
+    # ------------------------------------------------------- the skeptic
+    def _doubt(self, cand, known, **trade):
+        """Its review, or None when it is off. A fault never stops a ticket you
+        asked for; for an automatic trade it counts as a refusal."""
+        if skeptic.mode() == "off":
+            return None
+        try:
+            if isinstance(known, Exception):
+                raise known
+            return skeptic.review(cand, known=known, **trade)
+        except Exception as e:
+            self.engine.log(f"skeptic failed: {type(e).__name__}")
+            return skeptic.failed(e)
+
+    def _facts(self, cand, asset, now):
+        if skeptic.mode() == "off":
+            return None
+        try:
+            return skeptic.facts(self.engine, self.store, cand, asset, now)
+        except Exception as e:
+            return e
+
+    def _ai_doubt(self, oid, cand, rev, rr):
+        try:
+            said, err = skeptic.ask_ai(cand, rev, rr)
+            self.store.event(cand.trace_id, "skeptic_ai",
+                             "; ".join(said["objections"]) or "no objections" if said
+                             else f"no comment: {err}", {"order": oid, "comment": said})
+        except Exception as e:
+            self.engine.log(f"AI skeptic failed: {type(e).__name__}")
+
     def _size_mult(self, cand):
         """Only ever makes a trade smaller."""
         from ..regime import REGIME_PARAMS
@@ -293,6 +324,7 @@ class Gateway:
         except ValueError as e:
             raise Refused(str(e).splitlines()[-1]) from None
         fx = fx_to_account(spec.quote, now)
+        known = self._facts(cand, asset, now)
 
         with self.engine.lock:
             ctx, _ = self.context(adapter, asset, snap, now)
@@ -310,11 +342,17 @@ class Gateway:
                 cand.trace_id, symbol=cand.symbol, asset_type=cand.asset_type,
                 side=cand.direction, entry=price, stop=stop, target=target, size=size,
                 ctx=ctx, limits=L)
+            rr = abs(target - price) / abs(price - stop)
+            doubt = self._doubt(cand, known, size=size, rules=verdict.rules, rr=rr,
+                                drift=drift, flat_by=plan.flat_by, now=now)
+            # it can only add a refusal, only to an automatic trade
+            veto = bool(doubt and doubt["refuses"] and source == "auto"
+                        and skeptic.mode() == "veto")
             oid = new_id("ord")
             band = BAND_R * abs(price - stop)
             order = {"id": oid, "candidate_id": cand.id, "source": source,
                      "plan": plan.model_dump(), "size": size.model_dump(),
-                     "risk": verdict.model_dump(), "strategy": cand.strategy,
+                     "risk": verdict.model_dump(), "skeptic": doubt, "strategy": cand.strategy,
                      "interval": cand.interval, "data_source": snap.source,
                      "data_age": round(snap.age, 1), "expires": now + TICKET_TTL,
                      "meta": (meta or {}) | {
@@ -322,7 +360,7 @@ class Gateway:
                          "strategy": cand.strategy, "interval": cand.interval,
                          "placed_by": source, "confidence": cand.setup_score,
                          "partial_at_r": plan.partial_at_r}, "reason": ""}
-            if verdict.verdict == "PASS":
+            if verdict.verdict == "PASS" and not veto:
                 intent = OrderIntent(
                     id=oid, trace_id=cand.trace_id, symbol=cand.symbol,
                     asset_type=cand.asset_type, side=cand.direction, qty=size.qty,
@@ -332,7 +370,7 @@ class Gateway:
                 fp, state = fingerprint(intent, plan), "awaiting_approval"
                 dedupe = f"open:{adapter}:{cand.id}"
             else:
-                order["reason"] = "; ".join(verdict.reasons)
+                order["reason"] = "; ".join(verdict.reasons) or skeptic.reason(doubt)
                 fp, state, dedupe = "", "blocked", oid
             self._expire()
             row = self._insert(oid, cand.trace_id, dedupe, fp, adapter, cand.symbol,
@@ -340,8 +378,18 @@ class Gateway:
         if row["id"] != oid:
             return row                       # the same setup already has a ticket
         self.store.event(cand.trace_id, "risk", f"{verdict.verdict}"
-                         + (f": {order['reason']}" if order["reason"] else ""),
+                         + (f": {'; '.join(verdict.reasons)}" if verdict.reasons else ""),
                          {"order": oid, "rules": verdict.rules})
+        # a check that could not run says nothing about the trade: do not grade it
+        if doubt and verdict.verdict == "PASS" and (veto or not doubt.get("broken")):
+            n = f"{doubt['strong']} strong, {doubt['weak']} weak"
+            did = "refused" if veto else "would refuse" if doubt["refuses"] else "no refusal"
+            self.store.event(cand.trace_id, "skeptic", f"{did}: {n} objections", {
+                "order": oid, "symbol": cand.symbol, "side": cand.direction, "source": source,
+                "would_veto": doubt["refuses"], "objections": doubt["objections"]})
+            if config.SKEPTIC_AI:
+                threading.Thread(target=self._ai_doubt, daemon=True,
+                                 args=(oid, cand, doubt, rr)).start()
         self.store.event(cand.trace_id, "ticket", f"{state} on {adapter}",
                          {"order": oid, "fingerprint": fp, "qty": size.qty})
         if state != "blocked" and ctx.positions and portfolio.mode() == "report":

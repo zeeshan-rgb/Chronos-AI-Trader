@@ -142,3 +142,36 @@ Markets that close at different hours look a little less alike than they are.
 The stress test uses fixed example moves and a replay of the last year. Neither
 is a forecast. Both ignore stops, and changes in exchange rates of the profit
 itself are left out.
+
+## The skeptic (`core/skeptic.py`)
+
+It looks for reasons against a trade when a ticket is made, after the risk check.
+One strong reason, or three weak ones, make it object. It never approves
+anything, and a risk BLOCK stays a BLOCK.
+
+| Looks at | Strong | Weak |
+| --- | --- | --- |
+| Trend | trades against it | a reversal setup against it; a very jumpy market |
+| Events | | high-impact news within 2 hours; earnings near |
+| Costs and reward | | costs above 60% of the limit; less than 1 to win per 1 risked after costs |
+| Track record | 10 or more closed trades, clearly losing | 10 or more closed trades, losing on average |
+| Saved study | | the setup clearly lost on this timeframe |
+| Price data | | late, missing, damaged or conflicting candles |
+| Council | expects the opposite, 50 or more sure | expects the opposite, less sure; or split |
+| Timing | | price already ran 0.2R; market closes within 3 candles; 3 losses in a row |
+
+These limits were chosen by judgement, not fitted to results. The Skeptic screen
+compares trades it objected to with the others, to show whether it helps.
+
+`SKEPTIC` in `.env`:
+
+- `report` (default): writes the reasons down. Nothing is stopped.
+- `veto`: also stops automatic trades it objects to. Your own trades are never
+  stopped by it. If the skeptic itself fails, an automatic trade is refused.
+- `off`: it does not look.
+
+`SKEPTIC_AI=true` asks the Groq model for a comment after the ticket is made. It
+uses part of the scanner's daily requests, sends the setup and the reasons found
+(no account data), and cannot refuse a trade. If it fails, nothing changes.
+Council evidence appears only when the council looked at the same market and
+timeframe in the last 30 minutes.

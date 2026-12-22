@@ -368,6 +368,21 @@ def rerun(eid, store=None, progress=print):
     return new | {"comparison": note}
 
 
+def import_studies(folder, store=None):
+    """Copy the records of studies kept in another data folder. Nothing already
+    here is changed; candles and trades stay in that folder."""
+    from .store import Store, get_store
+    path = Path(folder) / "chronos_v2.db"
+    if not path.is_file():
+        raise FileNotFoundError(f"no chronos_v2.db in {folder}")
+    store, src, new = store or get_store(), Store(path), []
+    for e in reversed(src.experiments(1000)):
+        if not store.experiment(e["id"]):
+            new.append(store.add_experiment(src.experiment(e["id"])
+                                            | {"imported_from": str(folder)}))
+    return new
+
+
 # ------------------------------------------------------------- look-ahead
 def _bend(bars, cut, k):
     """The same candles, with every price from `cut` on multiplied by k."""
@@ -439,6 +454,7 @@ def main(argv=None):
     sub.add_parser("list")
     for c in ("show", "rerun"):
         sub.add_parser(c).add_argument("id")
+    sub.add_parser("import").add_argument("folder")
     a = ap.parse_args(argv)
     if a.cmd == "study":
         rec = run_study([x for x in a.symbols.split(",") if x] or None,
@@ -447,6 +463,9 @@ def main(argv=None):
         print(_summary(rec))
     elif a.cmd == "rerun":
         print(_summary(rerun(a.id)))
+    elif a.cmd == "import":
+        new = import_studies(a.folder)
+        print(f"{len(new)} studies added" + (": " + ", ".join(new) if new else ""))
     elif a.cmd == "show":
         from .store import get_store
         rec = get_store().experiment(a.id)

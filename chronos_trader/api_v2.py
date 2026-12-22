@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import config, data_health, feeds, market_hours, trader
-from .core import marketdata, portfolio, risk as risk_mod, scanner, sizing
+from .core import marketdata, portfolio, risk as risk_mod, scanner, sizing, skeptic
 from .core.gateway import Refused
 from .core.instruments import asset_of, fx_to_account, spec_for
 
@@ -180,7 +180,12 @@ def simulate(cid: str, body: SimIn):
 @router.get("/orders")
 def orders(limit: int = 60):
     rows = pipe().gateway.orders(limit=max(1, min(limit, 300)))
+    ai = {n["data"].get("order"): n for n in pipe().store.events_of("skeptic_ai", 300)} \
+        if config.SKEPTIC_AI else {}
     for r in rows:
+        if r["id"] in ai:
+            r["skeptic_ai"] = {"message": ai[r["id"]]["message"],
+                               "comment": ai[r["id"]]["data"].get("comment")}
         r["meta"].pop("features", None)
     return {"orders": rows, "ts": time.time()}
 
@@ -206,6 +211,13 @@ def close_mt5(oid: str):
 @router.get("/reconcile")
 def reconcile():
     return {"issues": pipe().gateway.reconcile(), "ts": time.time()}
+
+
+@router.get("/skeptic")
+def skeptic_report():
+    """What the skeptic and the similar-trades check said, and how those trades
+    turned out."""
+    return skeptic.report(pipe().store)
 
 
 @router.get("/trace/{trace_id}")

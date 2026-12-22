@@ -83,7 +83,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 
 <h2 id="tabs">Every screen, explained</h2>
 <p>Pick the screen you are looking at. You do not need to read them all.</p>
-<nav aria-label="Screens"><a href="#terminal">Terminal</a><a href="#scanner">Market Scanner</a><a href="#candidates">Trade Candidates</a><a href="#entry">Entry Monitor</a><a href="#exit">Exit Planner</a><a href="#time">Time Machine</a><a href="#risk">Risk Dashboard</a><a href="#size">Position Sizing</a><a href="#approval">Order Approval</a><a href="#history">History</a><a href="#execution">Execution Monitor</a><a href="#alerts">Intelligent Alerts</a><a href="#strategies">Strategy Analytics</a><a href="#council">AI Council Intelligence</a><a href="#data">Data Health</a><a href="#portfolio">Portfolio Performance</a><a href="#journal">Trade Journal</a></nav>
+<nav aria-label="Screens"><a href="#terminal">Terminal</a><a href="#scanner">Market Scanner</a><a href="#candidates">Trade Candidates</a><a href="#entry">Entry Monitor</a><a href="#exit">Exit Planner</a><a href="#time">Time Machine</a><a href="#risk">Risk Dashboard</a><a href="#size">Position Sizing</a><a href="#approval">Order Approval</a><a href="#history">History</a><a href="#execution">Execution Monitor</a><a href="#alerts">Intelligent Alerts</a><a href="#strategies">Strategy Analytics</a><a href="#council">AI Council Intelligence</a><a href="#skeptic">Skeptic</a><a href="#data">Data Health</a><a href="#portfolio">Portfolio Performance</a><a href="#journal">Trade Journal</a></nav>
 <p><b>Halt trading</b>, at the top right, is the emergency brake. It stops new trades. Open trades keep their stops and targets.</p>
 <h3 id="terminal">Terminal: the main screen</h3>
 <p>Charts are at the top. Below them are three columns.</p>
@@ -332,6 +332,18 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>too few</td><td>Fewer than 100 guesses. Do not trust the numbers yet.</td></tr>
 </table></div>
 <div class="box"><b>Example.</b> Groq shows 100% right, but from one guess. One lucky coin toss is also 100%.</div>
+<h3 id="skeptic">Skeptic: why not to trade</h3>
+<p>Before each trade, the skeptic looks for reasons against it. It uses fixed rules, not AI. It never says a trade is good, and it can never undo a risk block. You also see its reasons on each order ticket.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>strong</td><td>A serious reason, such as trading against the trend. One is enough for it to object.</td></tr>
+<tr><td>weak</td><td>A smaller reason, such as high costs or news within two hours. Three together make it object.</td></tr>
+<tr><td>note</td><td>Good to know, but it does not count.</td></tr>
+<tr><td>It is only reporting</td><td>It stops nothing. It only writes down what it thinks.</td></tr>
+<tr><td>Is the skeptic right?</td><td>Compares the results of trades it objected to with the other trades. Each row needs 30 closed trades before the comparison means much.</td></tr>
+<tr><td>What each council member said</td><td>On the order ticket: every AI Council member, whether it was for or against the trade, how much it counts, and why.</td></tr>
+<tr><td>AI comment</td><td>Only if you switch it on. An AI model adds its own worries. It cannot stop a trade.</td></tr>
+</table></div>
 <h3 id="data">Data Health: are the prices good?</h3>
 <p>This screen only reports. It never blocks or changes a trade. Old, made-up or badly damaged prices are blocked by a separate check before every trade.</p>
 <div class="wrap"><table>

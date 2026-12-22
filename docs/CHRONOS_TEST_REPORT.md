@@ -113,3 +113,20 @@ unchanged, block mode checks again at sending, exposure and stress by hand).
 
 Checked on real daily prices with a copy of the open paper trades: SELL EURCHF
 and SELL GBPCHF were 77% alike; no other pair was above 26%.
+
+## Evolution Phase E4 (2026-12-23)
+
+`python run_tests.py`: **249 tests, all pass**. New group `test_skeptic` (15):
+each reason on its own, three weak reasons object, report mode changes nothing,
+a veto stops an automatic trade but not a manual one, a risk BLOCK stays a BLOCK
+in every mode, a broken skeptic, the AI comment failing or answering nonsense,
+one evidence format for every council member, the comparison of results, and
+importing saved studies.
+
+Checked in a separate copy with a snapshot of the real database and live Bitcoin
+prices: two paper tickets were made and the ticket and Skeptic screens viewed, with no
+browser errors. The open trades were removed in that copy to get past the limit
+of 6.
+
+Not tested: the AI comment with the real Groq service, and whether the skeptic's
+objections predict losses. That needs 30 closed trades of each kind.

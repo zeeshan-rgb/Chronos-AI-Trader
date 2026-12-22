@@ -79,6 +79,7 @@ Run in a terminal in the Chronos folder:
 .venv\Scripts\python.exe -m chronos_trader.core.research study --intervals 1h --symbols BTCUSDT,EURUSD
 .venv\Scripts\python.exe -m chronos_trader.core.research list
 .venv\Scripts\python.exe -m chronos_trader.core.research rerun <experiment id>
+.venv\Scripts\python.exe -m chronos_trader.core.research import data_store\studies\2026-12-22_1h
 ```
 
 Without `--symbols` it uses 39 markets, which takes a long time.

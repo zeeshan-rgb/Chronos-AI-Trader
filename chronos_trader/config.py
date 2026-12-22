@@ -78,6 +78,14 @@ SIMILAR_TRADES = os.getenv("SIMILAR_TRADES", "report").strip().lower()
 if SIMILAR_TRADES not in ("off", "report", "block"):
     SIMILAR_TRADES = "report"
 
+# The skeptic (core/skeptic.py) lists reasons against each trade:
+#   report = write them down, change nothing (default)
+#   veto   = also stop AUTOMATIC trades it refuses        off = do not look
+SKEPTIC = os.getenv("SKEPTIC", "report").strip().lower()
+if SKEPTIC not in ("off", "report", "veto"):
+    SKEPTIC = "report"
+SKEPTIC_AI = _flag("SKEPTIC_AI", False)      # adds an AI comment; it cannot refuse
+
 # Network. Localhost unless a remote setup is configured on purpose.
 HOST = os.getenv("CHRONOS_HOST", "127.0.0.1")
 PORT = int(_num("CHRONOS_PORT", 8000, 1, 65535))

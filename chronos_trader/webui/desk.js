@@ -140,6 +140,7 @@ function ticket(o) {
       ${o.adapter === 'mt5' ? h` <b class="gold">On MT5 only the stop and target are used; there are no partial exits.</b>` : ''}</div>
     <details><summary>Risk check: ${o.risk.verdict} (${o.risk.rules.filter(r => r.ok).length} of ${o.risk.rules.length} rules)</summary>
       ${list(o.risk.rules.map(r => `${r.ok ? '✔' : '✖'} ${r.rule}: ${r.detail ?? ''}`))}</details>
+    ${doubts(o)}
     ${o.fingerprint ? h`<div class="meta">Fingerprint ${o.fingerprint.slice(0, 12)}. Any change to the order cancels this approval.</div>` : ''}
     <div class="row">${open ? [btn('✔ Approve this order', 'approve', o.id, 'primary'), btn('Decline', 'decline', o.id, 'danger')] : ''}
       ${btn('History', 'trace', o.trace_id)}</div></div>`;
@@ -148,6 +149,25 @@ function ticket(o) {
 /* ---------------- the sections ---------------- */
 const cache = {};          /* orders by id, for approving exactly what was shown */
 let sizeOut = '', picked = '', traceOut = '', issues = null;
+
+const weight = w => w === 'strong' ? tag('strong', 'bad') : w === 'weak' ? tag('weak', 'amber') : tag('note');
+const objections = a => a.length ? h`<ul>${a.map(x => h`<li>${weight(x.weight)} <b>${x.about}</b>: ${x.text}</li>`)}</ul>` : h`<p>It found nothing against this trade.</p>`;
+function doubts(o) { const k = o.skeptic; if (!k) return '';
+  return h`<details open><summary>Reasons against this trade: ${k.strong} strong, ${k.weak} weak${k.refuses ? h` ${tag('the skeptic would refuse', 'amber')}` : ''}</summary>
+      ${objections(k.objections)}
+      ${o.skeptic_ai ? h`<p><b>AI comment</b> (it cannot refuse a trade): ${o.skeptic_ai.message}${o.skeptic_ai.comment && o.skeptic_ai.comment.severity != null
+        ? ` Worry level ${o.skeptic_ai.comment.severity} of 10.` : ''}</p>` : ''}</details>
+    ${k.evidence.length ? h`<details><summary>What each council member said</summary>${table(k.evidence, [['Member', e => h`${words(e.member)}<div class="meta">${e.kind}</div>`],
+      ['Says', e => e.side || (e.score == null ? 'no answer' : 'unsure')], ['Strength', e => e.score == null ? '--' : num(Math.abs(e.score), 0), 1],
+      ['Counts', e => e.votes ? num(e.weight, 1) : 'watch only', 1], ['For this trade', e => e.agrees == null ? '--' : e.agrees ? tag('for', 'good') : tag('against', 'bad')],
+      ['Why', e => e.why]], '')}</details>` : ''}`; }
+const graded = (name, t, does) => { const r = t.refused_trades, k = t.other_trades, enough = r.trades >= t.needed && k.trades >= t.needed;
+  const row = (l, m) => ({ l, m }), ci = m => m.expectancy_ci95 ? `${signed(m.expectancy_ci95[0])} to ${signed(m.expectancy_ci95[1])}` : '--';
+  return h`<h3>${name}</h3><p>${does} It has looked at ${t.checked} trade${t.checked === 1 ? '' : 's'} and objected to ${t.objected}.</p>
+    ${table([row('It objected', r), row('It did not object', k)], [['Closed trades', x => x.l], ['Trades', x => x.m.trades, 1],
+      ['Won', x => x.m.trades ? pct(x.m.win_rate) : '--', 1], ['Average result', x => x.m.trades ? h`${sign(x.m.expectancy_r, 2, 'R')}` : '--', 1], ['95% range', x => ci(x.m), 1]], '')}
+    <p>${enough ? 'If the trades it objected to did clearly worse, it is worth switching on.'
+      : `Too early to judge: it needs ${t.needed} closed trades in each row.`}</p>`; };
 
 const folio = (name, a, limit) => { const e = a.exposure, y = a.stress.past_year, m = r => h`<span class="${r.pnl < 0 ? 'down' : ''}">${usd(r.pnl)}</span>`;
   const net = [['Net', r => signed(r.net_pct, 1, '%'), 1]];
@@ -386,6 +406,16 @@ const S = {
         promote the challenger, which needs ${c.needed} shared forecasts and a clear gain.</p>
       <p>${c.why}${c.ci95 ? `. Brier gain ${c.improvement} (95% range ${c.ci95[0]} to ${c.ci95[1]})` : ''}</p>
       ${c.can_promote ? btn('Promote challenger', 'promote', '', 'primary') : ''}`; } },
+
+  skeptic: { name: 'Skeptic', every: 10000,
+    top: () => h`<h2>Skeptic</h2><p>It looks for reasons not to take a trade. It uses fixed rules, never says a trade is good,
+      and can never undo a risk block. One strong reason or three weak ones make it object.</p>`,
+    load: () => api('skeptic'),
+    view: d => h`${graded('Is the skeptic right?', d.skeptic, { report: 'It is only reporting: it stops nothing.', veto: 'It is on: it stops automatic trades. Your own trades are never stopped.', off: 'It is off.' }[d.mode])}
+      ${graded('Is the similar-trades check right?', d.similar, 'This one looks for trades that repeat an open one. See the Risk Dashboard.')}
+      <h3>Latest trades it looked at</h3>${d.recent.length ? d.recent.map(n => h`<div class="card">${side(n.side)} <b>${n.symbol}</b>
+        ${n.refuses ? tag('objects', 'amber') : tag('no objection', 'good')} <span class="meta">${n.source === 'auto' ? 'automatic' : 'yours'}, ${ago(n.ts)}</span>
+        ${objections(n.objections)}${btn('History', 'trace', n.trace_id)}</div>`) : none('It has not looked at any trades yet.')}` },
 
   data: { name: 'Data Health', every: 10000,
     top: () => h`<h2>Data Health</h2><p>How well each price source is working and what is wrong with the prices it sent.

@@ -39,6 +39,47 @@ WEIGHTS = {
 WATCH_ONLY = {"forecaster"}
 
 
+KIND = {"indicators": "rules", "strategies": "rules", "patterns": "rules", "news": "news",
+        "chronos": "own model", "forecaster": "own model", "micro": "own model",
+        "qwen_micro": "AI opinion", "groq": "AI opinion", "qwen": "AI opinion",
+        "gemini": "AI opinion"}
+
+
+def _why(name, detail):
+    """What a member based its vote on, in a few words."""
+    d = detail if isinstance(detail, dict) else {}
+    if d.get("error"):
+        return str(d["error"])[:160]
+    if name in ("indicators", "strategies"):
+        top = sorted(((k, v) for k, v in d.items() if isinstance(v, (int, float))),
+                     key=lambda x: -abs(x[1]))[:3]
+        return ", ".join(f"{k} {v:+.0f}" for k, v in top) or "nothing clear"
+    if name == "patterns":
+        return ", ".join(str(p["name"]) for p in (d.get("found") or [])[:3]) or "no pattern"
+    if name == "news":
+        return f"{d.get('relevant_headlines', 0)} headlines about this market"
+    if d.get("prob_up") is not None:
+        return f"{100 * d['prob_up']:.0f}% chance of rising"
+    return str(d.get("reason") or "")[:200] or "no reason given"
+
+
+def evidence(members, ts):
+    """One row per member in one format: what it said, why, and how much it
+    counted. For reading only; the verdict does not use it."""
+    rows = []
+    for name, m in members.items():
+        s = m["score"]
+        votes = s is not None and name not in WATCH_ONLY
+        d = m.get("detail") if isinstance(m.get("detail"), dict) else {}
+        rows.append({"member": name, "kind": KIND.get(name, "other"), "votes": votes,
+                     "score": None if s is None else round(float(s), 1),
+                     "side": None if s is None or abs(s) < 5 else "UP" if s > 0 else "DOWN",
+                     "weight": WEIGHTS.get(name, 1.0) if votes else 0.0,
+                     "why": _why(name, m.get("detail")), "model": d.get("model"),
+                     "reused": bool(d.get("reused")), "ts": ts})
+    return rows
+
+
 def _build_llm_prompt(asset, snap, strat, pat, news_score, news_titles, chronos_score, interval="5m", reg=None):
     ctx = as_prompt_context(3400)
     ind_lines = json.dumps({k: v for k, v in snap.items() if k not in ("votes",)},
@@ -347,6 +388,7 @@ def analyze(asset, use_llms=True, interval="5m"):
                                "partial_at_r": reg["params"]["partial_at_r"],
                                "size_mult": reg["params"]["size_mult"]}},
         "members": members,
+        "evidence": evidence(members, time.time()),
         "plan": {"entry": round(entry, 6), "tp": round(tp, 6), "sl": round(sl, 6),
                  "atr": round(a, 6),
                  "rr": round(abs(tp - entry) / max(abs(entry - sl), 1e-9), 2),

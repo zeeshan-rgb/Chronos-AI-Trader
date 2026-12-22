@@ -135,6 +135,12 @@ class Health:
             self.series[(symbol, interval)] = report | {
                 "symbol": symbol, "interval": interval, "source": source}
 
+    def latest(self, symbol, interval):
+        """The last inspection of a series. 2m and 10m are built from 1m and 5m."""
+        with self.lock:
+            s = self.series.get((symbol, {"2m": "1m", "10m": "5m"}.get(interval, interval)))
+            return dict(s) if s else None
+
     def report(self, max_age=86400, now=None):
         now = time.time() if now is None else now
         with self.lock:

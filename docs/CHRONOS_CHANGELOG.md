@@ -5,6 +5,12 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-23
 
+- Evolution Phase E4: `core/skeptic.py` lists reasons against each trade with
+  fixed rules, shown on the order ticket and the new Skeptic screen
+  (`GET /api/v2/skeptic`). Every council member's vote is also stored as
+  evidence in one format. It only reports (`SKEPTIC=report`); `veto` would stop
+  automatic trades. An optional AI comment (`SKEPTIC_AI`) is off and cannot
+  refuse. `research import` copies saved studies into the main database.
 - Evolution Phase E3: `core/portfolio.py` measures how alike markets move from
   daily prices, shows exposure by currency, type and group, and stress-tests the
   open trades (Risk Dashboard, `GET /api/v2/portfolio`). The new "similar
