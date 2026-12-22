@@ -163,8 +163,10 @@ def chronos_forecast(closes, horizon=12):
         import torch
         ctx = torch.tensor(list(closes)[-160:], dtype=torch.float32)
         # quantile forecast: [q10, q20, ..., q90]
+        # first argument by position: chronos-forecasting 1.x calls it
+        # "context", 2.x "inputs"
         quantiles, _ = cp.predict_quantiles(
-            context=ctx, prediction_length=int(horizon),
+            ctx, prediction_length=int(horizon),
             quantile_levels=[0.1, 0.25, 0.5, 0.75, 0.9])
         q = quantiles[0]                     # [horizon, 5]
         last = float(ctx[-1])

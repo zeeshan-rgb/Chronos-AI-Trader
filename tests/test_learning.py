@@ -112,6 +112,36 @@ class Learning(unittest.TestCase):
         self.assertTrue(v["data"]["ok"], v["data"])
         self.assertTrue(self.i.record(v))
 
+    def test_the_forecaster_is_scored_but_does_not_vote(self):
+        import torch
+        from chronos_trader import hf_models
+
+        class Bolt:                          # chronos-forecasting 2.x signature
+            def predict_quantiles(self, inputs, prediction_length=None,
+                                  quantile_levels=()):
+                last = float(inputs[-1])
+                q = torch.tensor([[[last * (1 + k / 50) for k in (1, 2, 3, 4, 5)]]
+                                  * prediction_length])
+                return q, q[..., 2]
+        MARKET.set("BTCUSDT", walk(100, 300))
+        before = council.analyze(asset_of("BTCUSDT"), use_llms=False)["verdict"]
+        hf_models._chronos = Bolt()
+        self.addCleanup(setattr, hf_models, "_chronos", None)
+        v = council.analyze(asset_of("BTCUSDT"), use_llms=False)
+        self.assertGreater(v["members"]["forecaster"]["score"], 0)
+        for k in ("direction", "confidence", "score"):
+            self.assertEqual(v["verdict"].get(k), before.get(k), k)
+        self.assertTrue(self.i.record(v))
+        with self.i.store.db() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM predictions WHERE "
+                                       "model='forecaster'").fetchone()[0], 1)
+
+    def test_bot_timeframe_survives_a_restart(self):
+        from tests.support import reopen
+        e = reset()
+        self.assertTrue(e.set_interval("1h"))
+        self.assertEqual(reopen().interval, "1h")
+
 
 class Alerts(unittest.TestCase):
     def setUp(self):

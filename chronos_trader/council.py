@@ -34,6 +34,11 @@ WEIGHTS = {
     "qwen_micro": 1.2,     # YOUR fine-tuned Qwen order-book brain (via Ollama)
 }
 
+# Members that forecast and are scored (AI Council Intelligence) but do not
+# vote yet: they have no record. Move one out only when its record earns it.
+WATCH_ONLY = {"forecaster"}
+
+
 def _build_llm_prompt(asset, snap, strat, pat, news_score, news_titles, chronos_score, interval="5m", reg=None):
     ctx = as_prompt_context(3400)
     ind_lines = json.dumps({k: v for k, v in snap.items() if k not in ("votes",)},
@@ -189,7 +194,7 @@ def analyze(asset, use_llms=True, interval="5m"):
             if fc:
                 members["forecaster"] = {
                     "score": fc["score"],
-                    "detail": {"prob_up": fc["prob_up"],
+                    "detail": {"prob_up": fc["prob_up"], "watch_only": True,
                                "exp_move_pct": fc["exp_move"],
                                "model": "amazon/chronos-bolt-small",
                                "horizon": f"12x{interval}"}}
@@ -240,7 +245,7 @@ def analyze(asset, use_llms=True, interval="5m"):
     num = den = 0.0
     votes = []
     for name, m in members.items():
-        if m["score"] is None:
+        if m["score"] is None or name in WATCH_ONLY:
             continue
         w = WEIGHTS.get(name, 1.0)
         num += w * m["score"]

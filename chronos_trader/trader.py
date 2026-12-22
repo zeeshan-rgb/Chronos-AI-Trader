@@ -198,6 +198,7 @@ class TradingEngine:
                     if s["status"] == "waiting":
                         s["status"] = "expired"
                 self.final_setup = None
+            self.update_settings()          # remember it for the next start
             self.log(f"Timeframe switched to {interval} - re-analyzing all markets "
                      "on this timeframe only")
             self.act("analyze", f"timeframe set to {interval}: all analysis, signals "
@@ -244,9 +245,12 @@ class TradingEngine:
         self.broker.positions = self.pipeline.store.load_positions()
         self.broker.refresh()
         self.roll_day()
+        from . import feeds
         for k, v in (self.pipeline.store.kv_get("settings") or {}).items():
             if k in ("min_conf", "risk_pct", "trade_capital", "auto_min_conf"):
                 setattr(self, k, v)
+            elif k == "interval" and v in feeds.VALID_INTERVALS:
+                self.interval = v           # Bot TF survives a restart
         if self.broker.positions:
             self.log(f"{len(self.broker.positions)} open paper position(s) restored")
 
@@ -282,7 +286,7 @@ class TradingEngine:
                 setattr(self, k, v)
             self.pipeline.store.kv_set("settings", {
                 k: getattr(self, k) for k in
-                ("min_conf", "risk_pct", "trade_capital", "auto_min_conf")})
+                ("min_conf", "risk_pct", "trade_capital", "auto_min_conf", "interval")})
         self.pipeline.store.event("system", "settings", "changed by user", kw)
 
     # -------------------------------------------------------------- #
