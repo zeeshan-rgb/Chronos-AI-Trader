@@ -1,6 +1,6 @@
 # Chronos: complete audit (Phase 0)
 
-Audited 2026-12-21 at commit `95b8a7e`, before any Chronos 2.0 change.
+Audited 2026-12-21 at commit `3d95860`, before any Chronos 2.0 change.
 Reference: `Jakeschincariol/day-trader-skill` at commit `3d0f4ef` (MIT).
 
 The Day Trader pack was read from its public repository. It is **not**

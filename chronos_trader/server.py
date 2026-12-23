@@ -134,20 +134,24 @@ class WebhookIn(BaseModel):
 def api_market():
     import copy
     with ENGINE.lock:
-        return {"market": copy.deepcopy(list(ENGINE.market.values())),
-                "ts": time.time()}
+        market = copy.deepcopy(list(ENGINE.market.values()))
+    return api_v2.Fast({"market": market, "ts": time.time()})
 
 
 @app.get("/api/status")
 def api_status():
-    return ENGINE.status()
+    return api_v2.Fast(ENGINE.status())
 
 
 @app.get("/api/analysis")
-def api_analysis():
-    import copy
+def api_analysis(brief: bool = False):
+    """`brief`: only the direction and confidence, which is what the terminal shows."""
     with ENGINE.lock:
-        return {"analysis": copy.deepcopy(ENGINE.last_analysis)}
+        an = dict(ENGINE.last_analysis)     # a finished verdict is replaced, never changed
+    if brief:
+        an = {s: {"verdict": {k: a["verdict"][k] for k in ("direction", "confidence")}}
+              for s, a in an.items()}
+    return api_v2.Fast({"analysis": an})
 
 
 @app.post("/api/analyze/{symbol}")

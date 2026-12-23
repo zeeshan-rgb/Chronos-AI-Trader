@@ -3,11 +3,15 @@ API of the trading pipeline, under /api/v2. Every number comes from the
 engine, the store or a finished simulation; an empty list means there is no
 data, and nothing is filled in to look better.
 """
+import json
 import threading
 import time
+from datetime import datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import config, data_health, events, feeds, hf_models, market_hours, news, nse, stories, trader
@@ -19,6 +23,15 @@ router = APIRouter(prefix="/api/v2")
 ENGINE = trader.ENGINE
 _busy = {"scan": False, "study": False, "study_error": ""}
 _busy_lock = threading.Lock()
+
+
+class Fast(JSONResponse):
+    """For big answers made of plain values: FastAPI's own conversion walks through
+    every value first and takes several times longer than writing the answer."""
+
+    def render(self, content):
+        return json.dumps(content, ensure_ascii=False, allow_nan=False,
+                          separators=(",", ":"), default=jsonable_encoder).encode()
 
 
 class Body(BaseModel):
@@ -98,7 +111,8 @@ def _try(fn, *a, **k):
 @router.get("/overview")
 def overview():
     g = pipe().gateway
-    ok, bad = pipe().store.verify_audit()
+    ok, bad = pipe().store.verify_audit(max_age=60)
+    active = [c.status for c in pipe().active()]
     mt5 = g.adapters["mt5"]
     sync = mt5.sync_state()
     acct = mt5.account()
@@ -110,8 +124,7 @@ def overview():
                    "mt5_enabled": config.MT5_ENABLED, "killed": g.killed(),
                    "webhook_ready": bool(webhook_secret())},
         "scan": pipe().last_scan | {"running": _busy["scan"]},
-        "candidates": {s: sum(c.status == s for c in pipe().active())
-                       for s in ("potential", "confirmed")},
+        "candidates": {s: active.count(s) for s in ("potential", "confirmed")},
         "waiting_orders": len(g.orders(("awaiting_approval",))),
         "alerts_unread": len(pipe().alerts.list(500, unread=True)),
         "audit": {"intact": ok, "first_bad": bad},
@@ -133,16 +146,18 @@ def candidates(limit: int = 60):
     p = pipe()
     rows = p.store.list("candidate", limit=max(1, min(limit, 300)))
     now = time.time()
+    more = p.store.get_many(f"{k}:{r['id']}" for r in rows for k in ("entry", "sim"))
     for r in rows:
-        r["entry_state"] = p.store.get(f"entry:{r['id']}")
-        sim = p.store.get(f"sim:{r['id']}")
+        r["entry_state"] = more.get(f"entry:{r['id']}")
+        sim = more.get(f"sim:{r['id']}")
         r["simulation"] = sim and {"status": sim["status"], "runs": sim["runs"],
                                    "seed": sim["seed"], "metrics": sim["metrics"],
                                    "assumptions": sim["assumptions"],
                                    "warnings": sim["warnings"]}
         r["age_sec"] = round(now - r["detected_at"])
         r["price_now"] = (ENGINE.market.get(r["symbol"]) or {}).get("price")
-    return {"candidates": rows, "scan": p.last_scan, "strategies": scanner.STRATEGIES, "ts": now}
+    return Fast({"candidates": rows, "scan": p.last_scan,
+                 "strategies": scanner.STRATEGIES, "ts": now})
 
 
 @router.post("/scan")
@@ -187,7 +202,7 @@ def orders(limit: int = 60):
             r["skeptic_ai"] = {"message": ai[r["id"]]["message"],
                                "comment": ai[r["id"]]["data"].get("comment")}
         r["meta"].pop("features", None)
-    return {"orders": rows, "ts": time.time()}
+    return Fast({"orders": rows, "ts": time.time()})
 
 
 @router.post("/orders/{oid}/approve")
@@ -429,6 +444,8 @@ def india():
     now = time.time()
     status = market_hours.market_status(asset_of("NIFTY50"), now)
     out = {"ts": now, "on": config.NSE_VIEW, "market_open": status["open"],
+           "holiday": market_hours.NSE_HOLIDAYS.get(
+               datetime.fromtimestamp(now, nse.IST).date().isoformat()),
            "holidays_known": status["holidays_known"]}
     if config.NSE_VIEW:
         out |= {"indices": _india(nse.indices, "derivatives"), "market": _india(nse.overview),

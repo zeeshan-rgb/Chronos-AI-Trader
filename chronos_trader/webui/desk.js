@@ -533,7 +533,8 @@ const S = {
       const index = (part, sorted) => h`${part.error ? h`<div class="note">${part.error}</div>` : ''}${table(sorted ? [...part.records].sort((a, c) => (c.values.pct ?? -99) - (a.values.pct ?? -99)) : part.records,
         [['Index', r => h`<b>${r.instrument}</b> ${r.validation === 'ok' ? '' : tag(r.validation, 'amber')}`], ['Now', r => num(r.values.last), 1], ['Today', r => day(r.values.pct), 1],
           ['Low', r => num(r.values.low), 1], ['High', r => num(r.values.high), 1], ['', r => NSEAGE(r)]], 'No figures.')}`;
-      return h`${d.market_open && !d.holidays_known ? h`<p class="meta">It is within market hours. Chronos does not know NSE's holidays yet: on a holiday the figures below are marked old.</p>` : ''}
+      return h`${d.holiday ? h`<div class="note">NSE is closed today: ${d.holiday}.</div>` : ''}
+      ${d.holidays_known ? '' : h`<p class="meta">Chronos has no list of NSE's holidays for this year. On a holiday the figures below are marked old.</p>`}
       <div class="tiles">${n ? [tile('NIFTY 50', num(n.values.last)), tile('today', day(n.values.pct))] : ''}
         ${b ? [tile('stocks up', num(b.up, 0)), tile('stocks down', num(b.down, 0)), tile('at a 52-week high', num(v.new_highs, 0)), tile('at a 52-week low', num(v.new_lows, 0)), tile('India VIX, expected swings', num(v.vix.last))] : ''}</div>
       ${m ? h`<p class="meta">${NSEAGE(m)} NSE's time: ${at(m.ts)}. Up and down count ${num(b.count, 0)} ${b.group}. ${m.validation === 'ok' ? '' : tag(m.validation, 'amber')}</p>` : h`<div class="note">${d.market.error}</div>`}
@@ -711,6 +712,7 @@ document.addEventListener('click', async e => {
 /* ---------------- tabs ---------------- */
 let cur = '', timer = null, turn = 0;
 function show(id) {
+  const was = cur;
   cur = S[id] ? id : '';
   document.body.classList.toggle('desk', !!cur);
   $('desk').classList.toggle('on', !!cur);
@@ -720,7 +722,7 @@ function show(id) {
   clearInterval(timer);
   traceOut = ''; issues = null;
   if (location.hash.slice(1) !== cur) history.replaceState(null, '', '#' + cur);
-  if (!cur) { window.dispatchEvent(new Event('resize')); return; }
+  if (!cur) { window.dispatchEvent(new Event('resize')); if (was) refreshPanes(); return; }
   $('d-top').innerHTML = put(S[cur].top());
   $('d-main').innerHTML = put(none('Loading…'));
   loaded = 0; dataAt = null; failed = false; fresh();

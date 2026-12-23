@@ -191,7 +191,7 @@ def report(engine, sources=(), calendar=None, models=None, now=None, up=None):
     check("Crashes in the last 24 hours", "warn" if day else "ok",
           f"{len(day)}; the newest at {time.strftime('%H:%M', time.localtime(day[0]['ts']))}"
           if day else "none")
-    ok, bad = store.verify_audit()
+    ok, bad = store.verify_audit(max_age=60)
     check("History", "ok" if ok else "bad", "unchanged since it was written" if ok
           else f"row {bad} was altered")
     check("Saving", "bad" if engine.save_error else "ok", engine.save_error or "works")

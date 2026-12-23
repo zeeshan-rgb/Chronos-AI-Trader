@@ -1,5 +1,6 @@
 import random
 import sqlite3
+import threading
 import time
 import unittest
 
@@ -201,6 +202,45 @@ class Storage(unittest.TestCase):
         with s.db() as c:
             c.execute("UPDATE events SET message='other' WHERE seq=3")
         self.assertEqual(s.verify_audit(), (False, 3))
+
+    def test_a_recent_audit_is_only_continued(self):
+        s = reset().pipeline.store
+        for i in range(3):
+            s.event("t", "x", f"m{i}")
+        self.assertEqual(s.verify_audit(max_age=60), (True, None))
+        s.event("t", "x", "new")
+        with s.db() as c:
+            c.execute("UPDATE events SET message='other' WHERE seq=4")
+        self.assertEqual(s.verify_audit(max_age=60), (False, 4))     # a new row is always checked
+        with s.db() as c:
+            c.execute("UPDATE events SET message='new' WHERE seq=4")
+            c.execute("UPDATE events SET message='other' WHERE seq=2")
+        self.assertEqual(s.verify_audit(max_age=60), (False, 2))     # a failure is not remembered as good
+        with s.db() as c:
+            c.execute("UPDATE events SET message='m1' WHERE seq=2")
+        self.assertEqual(s.verify_audit(max_age=60), (True, None))
+        with s.db() as c:
+            c.execute("UPDATE events SET message='other' WHERE seq=2")
+        self.assertEqual(s.verify_audit(max_age=0), (False, 2))      # and a full check finds an old change
+
+    def test_reading_does_not_wait_for_a_writer(self):
+        s = reset().pipeline.store
+        s.kv_set("a", 1)
+        got = []
+        with s.db() as c:
+            c.execute("UPDATE kv SET v='2' WHERE k='a'")
+            t = threading.Thread(target=lambda: got.append(s.kv_get("a")))
+            t.start()
+            t.join(5)
+            self.assertEqual(got, [1])          # answered, with what was saved last
+        self.assertEqual(s.kv_get("a"), 2)
+        with self.assertRaises(sqlite3.OperationalError), s.read() as c:
+            c.execute("DELETE FROM kv")
+
+    def test_many_at_once(self):
+        s = reset().pipeline.store
+        self.assertEqual(s.get_many([]), {})
+        self.assertEqual(s.get_many(str(i) for i in range(1200)), {})
 
     def test_migration_keeps_data_and_makes_a_backup(self):
         reset()

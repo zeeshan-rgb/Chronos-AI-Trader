@@ -61,7 +61,7 @@ Real prices from Binance and Yahoo, scratch data folder, about 15 minutes:
 Ready for paper trading. Not ready for real money: the bridge is untested, the
 paper record is a handful of trades, and no study shows an edge after costs.
 
-## Evolution baseline (2026-12-22, commit `b76c6f5`)
+## Evolution baseline (2026-12-22, commit `d0a4178`)
 
 Run before any evolution change, each group in its own process.
 

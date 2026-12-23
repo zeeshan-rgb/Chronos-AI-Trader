@@ -1,6 +1,6 @@
 # NSE integration audit (Phase 1 and 2)
 
-2026-12-24, written before any code. Steps N1 and N2 were built later that day. See also
+2026-12-24, written before any code. Steps N1, N2 and N3 were built later that day. See also
 [usage restrictions](NSE_USAGE_RESTRICTIONS.md), [provider mapping](NSE_PROVIDER_MAPPING.md),
 [design](NSE_DATA_ARCHITECTURE.md) and [checks](NSE_TEST_REPORT.md).
 
@@ -31,7 +31,7 @@
 | Problem | Effect | Proposed fix |
 |---|---|---|
 | Tata Motors was split up; its Yahoo symbol is gone | Chronos has no real price for it, shows simulated data and does not trade it | Replace the symbol after the paper run, since it adds a market |
-| No NSE holiday list | On 25 December (Christmas) Chronos treats NSE as open. The stale-price check is what stops trades | Add NSE's list. 2027 is still to be found |
+| No NSE holiday list | On 25 December (Christmas) Chronos treats NSE as open. The stale-price check is what stops trades | Done in N3, for 2026 and 2027 |
 | Yahoo's Indian daily closes arrive late | Daily correlation uses slightly older prices | Accept; noted |
 
 ## The requested phases against NSE's terms
@@ -60,7 +60,7 @@
 |---|---|---|
 | **N1** (done) | NSE client, checks, labels, separation test | new `nse.py`, `tests/test_nse.py`; `config.py`, `README.md` |
 | **N2** (done) | Indian Markets screen | `api_v2.py`, `webui/index.html`, `webui/desk.js`, `webui/desk.css` |
-| **N3** | NSE holiday list | `market_hours.py`, tests |
+| **N3** (done) | NSE holiday list | `market_hours.py`, tests |
 | **N4** | After the paper run: Tata Motors symbol; Indian market context for the council from Yahoo, report only first | `config.py`, `council.py`, `core/scanner.py` |
 | **N5** | Optional: Upstox candles, if the user opens an account | `feeds.py`, `config.py` |
 

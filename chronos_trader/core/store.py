@@ -66,6 +66,7 @@ class Store:
     def __init__(self, path=None):
         self.path = str(path or config.DATA_DIR / "chronos_v2.db")
         self.lock = threading.RLock()
+        self._audited = None            # (when, last row, its hash) of the last full check
         self._migrate()
 
     @contextmanager
@@ -83,6 +84,18 @@ class Store:
                 raise
             finally:
                 conn.close()
+
+    @contextmanager
+    def read(self):
+        """For looking only: does not wait for a writer, nor make one wait."""
+        conn = sqlite3.connect(self.path, timeout=15, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA query_only=ON")
+            conn.execute("BEGIN")           # one moment in time for all its queries
+            yield conn
+        finally:
+            conn.close()
 
     def _version(self, c):
         return c.execute("PRAGMA user_version").fetchone()[0]
@@ -123,19 +136,26 @@ class Store:
     def _hash(*parts):
         return hashlib.sha256("\x1f".join(repr(p) for p in parts).encode()).hexdigest()
 
-    def verify_audit(self):
-        """(ok, first bad row number or None)."""
-        prev = ""
-        with self.db() as c:
-            for r in c.execute("SELECT * FROM events ORDER BY seq"):
+    def verify_audit(self, max_age=0):
+        """(ok, first bad row number or None). With `max_age`, a full check that
+        passed less than that many seconds ago is trusted for the rows it covered,
+        and only the rows added since are checked."""
+        done, now = self._audited, time.monotonic()
+        if not (done and now - done[0] < max_age):
+            done = (now, 0, "")
+        when, seq, prev = done
+        with self.read() as c:
+            for r in c.execute("SELECT * FROM events WHERE seq > ? ORDER BY seq", (seq,)):
                 if r["prev"] != prev or r["hash"] != self._hash(
                         prev, r["ts"], r["trace_id"], r["stage"], r["message"], r["data"]):
+                    self._audited = None
                     return False, r["seq"]
-                prev = r["hash"]
+                seq, prev = r["seq"], r["hash"]
+        self._audited = (when, seq, prev)
         return True, None
 
     def history(self, trace_id):
-        with self.db() as c:
+        with self.read() as c:
             ev = [dict(r) for r in c.execute(
                 "SELECT ts,stage,message,data FROM events WHERE trace_id=? ORDER BY seq",
                 (trace_id,))]
@@ -150,7 +170,7 @@ class Store:
 
     def events_of(self, stage, limit=20):
         """The newest audit rows of one stage, newest first."""
-        with self.db() as c:
+        with self.read() as c:
             rows = c.execute("SELECT ts,trace_id,message,data FROM events WHERE stage=? "
                              "ORDER BY seq DESC LIMIT ?", (stage, limit)).fetchall()
         return [dict(r) | {"data": json.loads(r["data"])} for r in rows]
@@ -169,22 +189,31 @@ class Store:
         return oid
 
     def get(self, oid):
-        with self.db() as c:
+        with self.read() as c:
             r = c.execute("SELECT body FROM objects WHERE id=?", (oid,)).fetchone()
         return json.loads(r["body"]) if r else None
+
+    def get_many(self, oids):
+        """{id: body} of those that exist, in one look."""
+        oids = list(oids)
+        with self.read() as c:
+            rows = [r for i in range(0, len(oids), 500) for r in c.execute(
+                f"SELECT id,body FROM objects WHERE id IN ({','.join('?' * len(oids[i:i + 500]))})",
+                oids[i:i + 500])]
+        return {r["id"]: json.loads(r["body"]) for r in rows}
 
     def list(self, kind, status=None, limit=100):
         q, a = "SELECT body FROM objects WHERE kind=?", [kind]
         if status:
             q += " AND status=?"
             a.append(status)
-        with self.db() as c:
+        with self.read() as c:
             rows = c.execute(q + " ORDER BY updated DESC LIMIT ?", a + [limit]).fetchall()
         return [json.loads(r["body"]) for r in rows]
 
     # ------------------------------------------------ small values
     def kv_get(self, k, default=None):
-        with self.db() as c:
+        with self.read() as c:
             r = c.execute("SELECT v FROM kv WHERE k=?", (k,)).fetchone()
         return json.loads(r["v"]) if r else default
 
@@ -212,12 +241,12 @@ class Store:
         return rec["id"]
 
     def experiment(self, eid):
-        with self.db() as c:
+        with self.read() as c:
             r = c.execute("SELECT body FROM experiments WHERE id=?", (eid,)).fetchone()
         return json.loads(r["body"]) if r else None
 
     def experiments(self, limit=50):
-        with self.db() as c:
+        with self.read() as c:
             rows = c.execute("SELECT id,created,kind,name,code_version,rules_hash,seed,"
                              "verdict FROM experiments ORDER BY created DESC LIMIT ?",
                              (limit,)).fetchall()

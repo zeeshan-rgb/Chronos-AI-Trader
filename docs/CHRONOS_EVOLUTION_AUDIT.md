@@ -1,6 +1,6 @@
 # Chronos Evolution: repository audit (Phase 0)
 
-Audited 2026-12-22 at commit `b76c6f5` on branch `main`, working tree clean.
+Audited 2026-12-22 at commit `d0a4178` on branch `main`, working tree clean.
 Repository root `E:\Chronos`. About 12,900 lines of Python in `chronos_trader/`
 and `tests/`, 180 automated tests in 7 groups.
 
@@ -21,7 +21,7 @@ of the target), **Experimental** (runs, unproven or no real data), **Missing**.
 | Completed-candle, stale, simulated, damaged and wrong-timeframe checks | `core/marketdata.py` | Built, tested. Simulated data cannot create signals, train models or fill orders. |
 | Duplicate candles | `core/marketdata.py` | Partial: duplicates are merged silently by timestamp; nothing is reported. |
 | Missing candles | `core/marketdata.py` | Partial: only the median gap is checked (wrong timeframe). Holes inside a series are not counted. |
-| Sessions, holidays, daylight saving | `market_hours.py` | Built for NYSE 2026-27; other exchanges use hours only. |
+| Sessions, holidays, daylight saving | `market_hours.py` | Built for NYSE and NSE 2026-27; other exchanges use hours only. |
 | Indian stocks | `config.py` | Partial: NSE through Yahoo `.NS` symbols only. No BSE, no NSE-native source. |
 | Corporate actions | | Missing. Yahoo prices are adjusted by Yahoo; Chronos does not know or record it. |
 | News, sentiment, economic calendar | `news.py`, `hf_models.py` (FinBERT), ForexFactory weekly JSON | Built. |

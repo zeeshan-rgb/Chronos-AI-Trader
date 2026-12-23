@@ -63,7 +63,7 @@ class Pipeline:
 
     # ---------------------------------------------------------- candidates
     def active(self):
-        with self.store.db() as c:
+        with self.store.read() as c:
             rows = c.execute("SELECT body FROM objects WHERE kind='candidate' AND status IN "
                              "('potential','confirmed')").fetchall()
         return [TradeCandidate.model_validate_json(r["body"]) for r in rows]

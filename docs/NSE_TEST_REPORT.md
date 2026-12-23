@@ -30,8 +30,7 @@ as intended. 10 answers, 0 failures, typically 1.2 to 1.4 seconds.
 ## Still to do
 
 - With the market open: delayed figures.
-- With N3: NSE holidays; until then the last close is called
-  "old" during a holiday.
+- The NSE holiday lists for 2028 and later, which must be added each December.
 
 ## All tests, 2026-12-24
 
@@ -52,3 +51,22 @@ Memory, measured in a separate process: scoring 16 headlines in a new thread eac
 from 1,370 to 1,547 MB in 16 threads before the fix, and stayed at 1,285 to 1,286 MB after.
 Forecasts in new threads rose by about 1 MB each before, and stayed level after, with the same
 forecast values. Not measured yet: the live app over several hours with the fix.
+
+## Step N3 and faster screens, 2026-12-24
+
+**345 tests in 15 groups, all pass in one run** (2 min 48 s). New: the holiday lists (16 and 10
+weekdays), a holiday counts as closed, a changed history row is still found, reading does
+not wait for a writer.
+
+Middle of 5 requests, on a copy of the real database, in ms. The PC was busier in the second
+run (screens that were not changed took up to 4 times longer), so the gains are not exact.
+
+| Screen data | Before | After |
+| --- | --- | --- |
+| Trade Candidates | 631 | 31 |
+| Overview, asked every 5 s | 273 | 67 |
+| System Health | 132 | 71 |
+| Orders | 139 | 104 |
+
+The live app after the memory fix: 1,159 MB at 01:41 and 1,180 MB at 02:16, about 0.6 MB a
+minute instead of 5. Too short to say whether it stops growing.

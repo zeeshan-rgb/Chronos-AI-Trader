@@ -39,6 +39,20 @@ class Hours(unittest.TestCase):
         self.assertFalse(mh.market_status(asset_of("DAX"), ts("2026-12-21T10:00"))
                          ["holidays_known"])
 
+    def test_nse_holidays(self):
+        for day in mh.NSE_HOLIDAYS:
+            self.assertLess(mh.date.fromisoformat(day).weekday(), 5, day)
+        self.assertEqual([sum(d.startswith(y) for d in mh.NSE_HOLIDAYS) for y in ("2026", "2027")],
+                         [16, 10])
+        for sym in ("NIFTY50", "RELIANCE"):
+            self.assertFalse(is_open(sym, "2026-12-25T05:00"))
+            self.assertTrue(is_open(sym, "2026-12-24T05:00"))
+            self.assertTrue(is_open(sym, "2026-12-28T05:00"))
+        s = mh.market_status(asset_of("TCS"), ts("2027-03-22T05:00"))
+        self.assertEqual((s["open"], s["session"], s["holidays_known"]), (False, "holiday", True))
+        self.assertFalse(mh.market_status(asset_of("TCS"), ts("2028-03-22T05:00"))["holidays_known"])
+        self.assertIsNone(mh.session_bounds(asset_of("TCS"), ts("2027-03-22T05:00")))
+
     def test_session_bounds(self):
         a, b = mh.session_bounds(asset_of("AAPL"), ts("2026-12-24T15:00"))
         self.assertEqual(b - a, 3.5 * 3600)

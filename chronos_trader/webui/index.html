@@ -460,7 +460,7 @@ async function refreshStatus(){
   try{
     const [s,sig,jrn,act,an,mkt]=await Promise.all([
       jget('/api/status'),jget('/api/signals'),jget('/api/journal'),
-      jget('/api/activity'),jget('/api/analysis'),jget('/api/market')]);
+      jget('/api/activity'),jget('/api/analysis?brief=1'),jget('/api/market')]);
     /* pack for panes */
     STATUS={...s,journal:jrn.journal,markets:act.markets,
       market_map:Object.fromEntries((mkt.market||[]).map(m=>[m.symbol,m])),
@@ -915,13 +915,17 @@ $('perfSel').onchange=async()=>{const m=$('perfSel').value;
   toast(m==='eco'?'🌡 ECO mode — low CPU, cool laptop':(m==='max'?'🔥 MAX mode — fastest scanning, high CPU':'⚖ BALANCED mode'));
   setPollRates(m);};
 let pollTimers=[];
+/* charts nobody can see are not reloaded */
+function refreshPanes(){if(!document.hidden&&!document.body.classList.contains('desk'))
+  panes.forEach(p=>refreshPane(p,false));}
+document.addEventListener('visibilitychange',refreshPanes);
 function setPollRates(mode){
   pollTimers.forEach(clearInterval);pollTimers=[];
   const r=mode==='eco'?{status:10000,panes:12000,news:180000}
          :mode==='balanced'?{status:6000,panes:6000,news:120000}
          :{status:4000,panes:2500,news:60000};
   pollTimers.push(setInterval(refreshStatus,r.status));
-  pollTimers.push(setInterval(()=>panes.forEach(p=>refreshPane(p,false)),r.panes));
+  pollTimers.push(setInterval(refreshPanes,r.panes));
   pollTimers.push(setInterval(refreshNews,r.news));
 }
 async function setting(body,msg){

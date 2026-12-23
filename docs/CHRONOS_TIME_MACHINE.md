@@ -103,7 +103,7 @@ reproduced.
 
 ### First repeatable study (2026-12-22, 1h, 39 markets)
 
-Experiment `exp_a22b8a5bbe2c4fe9`, code `052f931`, seed 1. 208 to 729 days of
+Experiment `exp_a22b8a5bbe2c4fe9`, code `6469354`, seed 1. 208 to 729 days of
 candles per market, 19,465 trades. Its repeat from the saved candles
 (`exp_aa6844d6904d4c19`) gave identical results.
 

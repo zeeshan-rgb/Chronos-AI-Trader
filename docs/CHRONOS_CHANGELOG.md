@@ -5,6 +5,14 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-24
 
+- NSE holidays for 2026 and 2027 (`market_hours.py`), from NSE's website and circular
+  NSE/CMTR/78111. Indian markets now count as closed on a holiday, instead of open with
+  stale prices that were refused. This applies to paper trading too.
+- Faster screens. Looking something up no longer locks the database (`Store.read`);
+  Trade Candidates makes 2 lookups instead of 121; the history check is done in full once a minute
+  and continued in between, instead of in full twice every 5 seconds; the terminal gets
+  only the two analysis values it shows; charts nobody can see are not reloaded.
+
 - Memory growth fixed (`hf_models.py`). torch keeps memory for every thread that ran a
   model, and each council check could start a new news thread that ran FinBERT: about
   11 MB each time, 5 MB a minute. Both models now run in one lasting thread. A headline
@@ -91,19 +99,19 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
   1h): identical on repeat, no setup passed.
 - Evolution Phase 0: `CHRONOS_EVOLUTION_AUDIT.md`, evolution roadmap,
   integration register and this changelog. No code changed.
-- `b76c6f5` Guide: how to run the MT5 demo.
-- `4ffc348` MT5 bridge waits for the first price of a newly added pair; tested
+- `d0a4178` Guide: how to run the MT5 demo.
+- `f3138a6` MT5 bridge waits for the first price of a newly added pair; tested
   on a MetaQuotes demo account (CADCHF order filled, stop and target set,
   position matched).
-- `87f30e6` Auto-trade uses only setups on the current Bot TF.
-- `857052b` Forecaster fixed (chronos-forecasting 2.x) and made watch-only;
+- `0a0a2a4` Auto-trade uses only setups on the current Bot TF.
+- `7160361` Forecaster fixed (chronos-forecasting 2.x) and made watch-only;
   Bot TF survives restarts.
-- `2f0fb23` MT5 demo preparation: Send to choice in the Exit Planner;
+- `108b36d` MT5 demo preparation: Send to choice in the Exit Planner;
   positions matched by MT5 position number.
-- `6cbc33a` Restart after a crash, with a crash log.
-- `5da5f8a` Trades whose costs exceed 10% of the risk are skipped; the
+- `90ad42c` Restart after a crash, with a crash log.
+- `a8ef7ec` Trades whose costs exceed 10% of the risk are skipped; the
   39-market study recorded.
-- `2b31988` Guide covers every screen; trades under 10 cents are skipped.
+- `b8290b7` Guide covers every screen; trades under 10 cents are skipped.
 
 ## 2026-12-21
 

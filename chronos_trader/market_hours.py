@@ -2,8 +2,8 @@
 Market session engine - the bot knows the trading timings of every asset.
 
 Times are kept in each exchange's own time zone, so daylight saving is right
-all year. The US holiday and early-close list covers 2026 and 2027; other
-exchanges have no holiday list, and there the data freshness check is what
+all year. The US list (with early closes) and the NSE list cover 2026 and 2027;
+other exchanges have no holiday list, and there the data freshness check is what
 stops trading on a holiday (`holidays_known` says which case applies).
 
 The engine only ANALYZES and PLACES trades on assets whose market is OPEN.
@@ -32,7 +32,26 @@ US_HOLIDAYS = {
     "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
 }
 US_EARLY = {"2026-11-27", "2026-12-24", "2027-11-26"}     # 13:00 New York
-US_YEARS = (2026, 2027)
+
+# Weekdays only. 2026: nseindia.in, Market Timings & Holidays. 2027: circular
+# NSE/CMTR/78111 of 22 December 2026. The evening Muhurat session on Diwali
+# (29 October 2027, time not announced yet) counts as closed.
+NSE_HOLIDAYS = {
+    "2026-01-15": "Maharashtra municipal elections", "2026-01-26": "Republic Day",
+    "2026-03-03": "Holi", "2026-03-26": "Shri Ram Navami",
+    "2026-03-31": "Shri Mahavir Jayanti", "2026-04-03": "Good Friday",
+    "2026-04-14": "Dr. Ambedkar Jayanti", "2026-05-01": "Maharashtra Day",
+    "2026-05-28": "Bakri Id", "2026-06-26": "Muharram", "2026-09-14": "Ganesh Chaturthi",
+    "2026-10-02": "Mahatma Gandhi Jayanti", "2026-10-20": "Dussehra",
+    "2026-11-10": "Diwali Balipratipada", "2026-11-24": "Guru Nanak Jayanti",
+    "2026-12-25": "Christmas",
+    "2027-01-26": "Republic Day", "2027-03-10": "Id-Ul-Fitr", "2027-03-22": "Holi",
+    "2027-03-26": "Good Friday", "2027-04-14": "Dr. Ambedkar Jayanti",
+    "2027-04-15": "Shri Ram Navami", "2027-04-19": "Shri Mahavir Jayanti",
+    "2027-05-17": "Bakri Id", "2027-06-16": "Muharram", "2027-10-29": "Diwali Laxmi Pujan",
+}
+HOLIDAYS = {"us": US_HOLIDAYS, "nse": NSE_HOLIDAYS}       # both cover HOLIDAY_YEARS
+HOLIDAY_YEARS = (2026, 2027)
 
 # venue -> (label, zone, [(open, close), ...], description)
 CASH = {
@@ -63,7 +82,7 @@ def _cash_day(venue, d):
     """[(open, close)] as aware datetimes for one local date, [] if closed."""
     _, tz, hours, _ = CASH[venue]
     iso = d.isoformat()
-    if d.weekday() >= 5 or (venue == "us" and iso in US_HOLIDAYS):
+    if d.weekday() >= 5 or iso in HOLIDAYS.get(venue, ()):
         return []
     if venue == "us" and iso in US_EARLY:
         hours = [(dtime(9, 30), dtime(13, 0))]
@@ -114,8 +133,9 @@ def market_status(asset, now_ts=None):
     label, tz, _, text = CASH[venue]
     day = now.astimezone(tz).date()
     is_open = any(a <= now < b for a, b in _cash_day(venue, day))
-    known = venue == "us" and day.year in US_YEARS
+    known = venue in HOLIDAYS and day.year in HOLIDAY_YEARS
+    holiday = day.isoformat() in HOLIDAYS.get(venue, ())
     return {"open": is_open, "venue": label,
-            "session": text if is_open else "closed",
+            "session": text if is_open else "holiday" if holiday else "closed",
             "note": text + ("" if known else " (no holiday list)"),
             "holidays_known": known}
