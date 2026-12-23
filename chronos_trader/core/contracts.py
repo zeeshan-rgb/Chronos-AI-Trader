@@ -180,3 +180,4 @@ class TradePerformance(Contract):
     opened_at: float
     closed_at: float
     close_reason: str
+    interval: Optional[str] = None          # None: written before this was kept

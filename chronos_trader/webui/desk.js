@@ -148,7 +148,7 @@ function ticket(o) {
 
 /* ---------------- the sections ---------------- */
 const cache = {};          /* orders by id, for approving exactly what was shown */
-let sizeOut = '', picked = '', traceOut = '', issues = null, lab = '';
+let sizeOut = '', picked = '', traceOut = '', issues = null, lab = '', frame = '';
 const CHECK = { older_positive: 'older average not above 0', newest_positive: 'newest average not above 0', newest_range_above_zero: 'newest range reaches 0 or less',
   enough_newest_trades: 'too few new trades', significant_after_holm: 'could be luck', deflated_sharpe_ok: 'could be the luckiest of many' };
 
@@ -415,13 +415,21 @@ const S = {
   strategies: { name: 'Strategy Analytics', every: 10000,
     top: () => h`<h2>Strategy Analytics</h2><p>Closed trades taken by the new pipeline, after costs. R is the result
       divided by the amount first risked.</p>`,
-    load: () => api('analytics'),
-    view: d => h`${d.overall.trades ? h`${d.overall.trades < d.min_trades ? h`<div class="note">Only ${d.overall.trades}
+    load: async () => { const all = await api('analytics'), iv = frame || all.bot_interval;
+      return !iv || iv === 'all' ? all : api('analytics?interval=' + encodeURIComponent(iv)); },
+    view: d => h`${d.by_interval ? h`<h3>Progress of the paper run</h3><p>Each timeframe is a test of its own, so its trades are counted separately.
+        Chronos now trades on ${d.bot_interval}.</p>
+      ${table(Object.entries({ [d.bot_interval]: { trades: 0, won: 0, pnl: 0 }, ...d.by_interval }), [['Timeframe', r => h`<b>${r[0]}</b> ${r[0] === d.bot_interval ? tag('now', 'info') : ''}`],
+        ['Closed trades', r => `${r[1].trades} of ${d.min_trades}`, 1], ['', r => h`<div class="meter"><i style="width:${Math.min(100, 100 * r[1].trades / d.min_trades)}%"></i></div>`],
+        ['Won', r => r[1].won, 1], ['Profit', r => usd(r[1].pnl), 1], ['', r => r[0] === d.interval ? tag('shown below', 'info') : btn('Show', 'frame', r[0])]], '')}
+      <div class="row">${d.interval ? btn('Show all together', 'frame', 'all') : ''}</div>
+      <h3>${d.interval ? `Results on ${d.interval}` : 'Results of all timeframes together'}</h3>` : ''}
+      ${d.overall.trades ? h`${d.overall.trades < d.min_trades ? h`<div class="note">Only ${d.overall.trades}
         trades. With fewer than ${d.min_trades}, these averages are mostly chance.</div>` : ''}
       <div class="tiles">${tile('trades', d.overall.trades)}${tile('won', pct(d.overall.win_rate))}
         ${tile('average result', signed(d.overall.expectancy_r, 2, 'R'))}${tile('95% range of the average', range(d.overall.expectancy_ci95))}
         ${tile('profit factor', num(d.overall.profit_factor))}</div>` : ''}
-      ${d.setups && d.setups.length ? h`<h3>Is a setup getting worse?</h3><p>This only warns you. It never switches a setup off.</p>
+      ${d.setups && d.setups.length ? h`<h3>Is a setup getting worse${d.bot_interval ? ` on ${d.interval || d.bot_interval}` : ''}?</h3><p>This only warns you. It never switches a setup off.</p>
         ${table(d.setups, [['Setup', s => words(s.strategy)], ['Trades', s => s.trades, 1], ['Average result', s => sign(s.average_r, 2, 'R'), 1],
           ['', s => tag(s.state, { ok: 'good', 'too few': 'amber' }[s.state] || 'bad')], ['Why', s => s.why]], '')}` : ''}
       <h3>By strategy</h3>${groups(d.by_strategy, 'Strategy')}<h3>By market condition</h3>${groups(d.by_regime, 'Condition')}
@@ -606,6 +614,7 @@ const A = {
       ['What happened', e => e.message]], 'No events.')}${btn('Hide', 'untrace')}</div>`; draw();
     $('d-trace').scrollIntoView({ block: 'nearest' }); },
   untrace: () => { traceOut = ''; },
+  frame: iv => { frame = iv; },
   study1: id => { lab = id; },
   study: async () => { await api('study', { symbol: val('t-s'), interval: val('t-i'), bars: opt('t-b'), runs: opt('t-n'), seed: opt('t-seed'),
     risk_pct: opt('t-r'), miss_rate: (opt('t-miss') || 0) / 100, extra_cost_r: opt('t-x') || 0 }); toast('Study started'); },

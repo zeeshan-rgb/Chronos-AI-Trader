@@ -381,8 +381,8 @@ def rollback(body: ConfirmIn):
 
 
 @router.get("/analytics")
-def analytics():
-    return pipe().analytics() | {"balance": round(ENGINE.broker.balance, 2),
+def analytics(interval: Optional[str] = None):
+    return pipe().analytics(interval) | {"balance": round(ENGINE.broker.balance, 2),
                                  "equity": round(ENGINE.broker.equity, 2),
                                  "start_balance": config.PAPER_START_BALANCE}
 

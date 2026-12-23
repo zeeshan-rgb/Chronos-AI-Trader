@@ -5,6 +5,10 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-23
 
+- Strategy Analytics counts each timeframe separately and shows progress towards 30
+  trades. Before, 5-minute and 1h trades were added together: of 14 closed trades
+  only 5 belong to the 1h run. The "getting worse" check also looks at one timeframe.
+  Closed trades now store their timeframe; for older ones it is read from the order.
 - Evolution Phase E8: new screens Research Lab (saved studies), Portfolio
   Intelligence (moved out of the Risk Dashboard) and System Health (memory, disk,
   background jobs, crashes). Every screen says what kind of data it shows and how

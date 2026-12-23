@@ -384,7 +384,8 @@ class Pipeline:
             side=p["side"], strategy=meta.get("strategy") or "council",
             regime=meta.get("regime") or "unknown", source=meta.get("placed_by") or "manual",
             pnl=p["pnl"], costs=p.get("fees", 0.0), r_multiple=p.get("r_multiple"),
-            opened_at=p["opened"], closed_at=p["closed"], close_reason=reason)
+            opened_at=p["opened"], closed_at=p["closed"], close_reason=reason,
+            interval=meta.get("interval"))
         self.store.put(perf, "performance", "closed", p["symbol"], oid=f"perf:{p['id']}")
         self.gateway.closed(meta.get("order_id"), tr, f"{reason}, result {p['pnl']:+.2f}",
                             {"position": p["id"], "pnl": p["pnl"], "r": p.get("r_multiple")})
@@ -406,16 +407,32 @@ class Pipeline:
             decline.ring(self.alerts, self.intelligence.report()["models"], self.setups(),
                          time.time())
 
-    def setups(self):
-        """Is a setup losing, getting worse, or doing worse than its saved study?
-        Studies are kept per timeframe; the current Bot TF is used."""
-        rows = [r for r in self.store.list("performance", limit=5000)]
-        return decline.setups(rows, lambda s: skeptic.study_of(self.store, s, self.engine.interval))
-
-    def analytics(self):
-        """Closed paper trades by strategy, regime and source, and the curve."""
+    def results(self, interval=None):
+        """Closed trades, oldest first, each with its timeframe. Older records do
+        not hold it; their order does. "unknown" when neither says."""
         rows = self.store.list("performance", limit=5000)
+        with self.store.db() as c:
+            asked = {r["id"]: r["iv"] for r in c.execute(
+                "SELECT id, json_extract(body, '$.interval') AS iv FROM orders")}
+        for r in rows:
+            r["interval"] = r.get("interval") or asked.get(r["order_id"]) or "unknown"
         rows.sort(key=lambda r: r["closed_at"])
+        return [r for r in rows if interval in (None, r["interval"])]
+
+    def setups(self, interval=None):
+        """Is a setup losing, getting worse, or doing worse than its saved study?
+        Trades and studies of one timeframe; the current Bot TF unless given."""
+        iv = interval or self.engine.interval
+        return decline.setups(self.results(iv), lambda s: skeptic.study_of(self.store, s, iv))
+
+    def analytics(self, interval=None):
+        """Closed paper trades by strategy, regime and source, and the curve; of
+        one timeframe when `interval` is given. Timeframes are different tests."""
+        everything = self.results()
+        rows = [r for r in everything if interval in (None, r["interval"])]
+        split = {}
+        for r in everything:
+            split.setdefault(r["interval"], []).append(r)
         rs = [r for r in rows if r["r_multiple"] is not None]
         total, curve = 0.0, []
         for r in rows:
@@ -423,7 +440,11 @@ class Pipeline:
             curve.append({"t": r["closed_at"], "pnl": round(total, 2)})
         as_trades = [{**r, "r": r["r_multiple"]} for r in rs]
         return {"overall": tm.metrics([r["r"] for r in as_trades]),
-                "by_strategy": tm.group(as_trades, "strategy"), "setups": self.setups(),
+                "by_strategy": tm.group(as_trades, "strategy"), "setups": self.setups(interval),
+                "interval": interval, "bot_interval": self.engine.interval,
+                "by_interval": {k: {"trades": len(v), "won": sum(r["pnl"] > 0 for r in v),
+                                    "pnl": round(sum(r["pnl"] for r in v), 2)}
+                                for k, v in split.items()},
                 "by_regime": tm.group(as_trades, "regime"),
                 "by_source": tm.group(as_trades, "source"),
                 "total_pnl": round(total, 2), "costs": round(sum(r["costs"] for r in rows), 2),

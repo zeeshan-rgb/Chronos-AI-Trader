@@ -251,6 +251,30 @@ class Api(unittest.TestCase):
         self.e = reset()
         self.c = client(authorization=f"Bearer {security.api_token()}")
 
+    def test_each_timeframe_is_counted_separately(self):
+        for symbol, iv in (("BTCUSDT", "5m"), ("ETHUSDT", "1h")):
+            pos, _ = buy(self.e, symbol, interval=iv)
+            self.e.manual_close(pos["id"])
+        store, self.e.interval = self.e.pipeline.store, "1h"
+        self.assertEqual({r["symbol"]: r["interval"] for r in store.list("performance")},
+                         {"BTCUSDT": "5m", "ETHUSDT": "1h"})
+        # as written before the timeframe was kept: the order still says it
+        with store.db() as c:
+            c.execute("UPDATE objects SET body = json_remove(body, '$.interval') "
+                      "WHERE kind = 'performance'")
+        get = lambda q="": self.c.get("/api/v2/analytics" + q).json()
+        self.assertEqual(get()["overall"]["trades"], 2)
+        d = get("?interval=1h")
+        self.assertEqual((d["overall"]["trades"], d["interval"], d["bot_interval"]), (1, "1h", "1h"))
+        self.assertEqual({k: v["trades"] for k, v in d["by_interval"].items()}, {"5m": 1, "1h": 1})
+        self.assertEqual([s["trades"] for s in d["setups"]], [1])
+        self.assertEqual(get("?interval=4h")["overall"], {"trades": 0})
+        # neither the trade nor its order says it: not guessed
+        with store.db() as c:
+            c.execute("UPDATE objects SET body = json_set(body, '$.order_id', 'gone') "
+                      "WHERE kind = 'performance'")
+        self.assertEqual(set(get()["by_interval"]), {"unknown"})
+
     def test_empty_state(self):
         for path in ("overview", "candidates", "orders", "risk", "study", "alerts",
                      "intelligence", "analytics", "reconcile", "markets"):

@@ -171,7 +171,7 @@ enough to be useful.
 
 ## Evolution Phase E8 (2026-12-23)
 
-`python run_tests.py`: **307 tests in 14 groups, all pass in one run**, five groups
+`python run_tests.py`: **308 tests in 14 groups, all pass in one run**, five groups
 at a time. New group `test_health` (21): memory, disk and source levels, unmeasured
 values shown as unknown, stuck jobs, PC sleep not taken for a stuck job, crash log
 without private details, one low-memory alert a day, study list and repeats, study
