@@ -217,6 +217,44 @@ class NewsModel(unittest.TestCase):
         self.assertEqual((sizes, len(got)), ([16, 16, 5], 37))
         self.assertEqual(got, sorted(got))
 
+    def test_models_run_in_one_thread_and_read_a_headline_once(self):
+        # torch keeps memory for every thread that ran a model
+        import threading
+        import torch
+        from types import SimpleNamespace
+        from chronos_trader import hf_models
+        ran, read = set(), []
+
+        def tok(texts, **k):
+            ran.add(threading.get_ident())
+            read.extend(texts)
+            return {"x": torch.tensor([[float(len(t)), 0.0, 0.0] for t in texts])}
+
+        class Bolt:
+            def predict_quantiles(self, x, prediction_length=None, quantile_levels=()):
+                ran.add(threading.get_ident())
+                return torch.ones(1, prediction_length, 5), None
+
+        def both():
+            got.append(hf_models.finbert_sentiment(["a", "bb", "a"]))
+            hf_models.chronos_forecast([1.0] * 40)
+        got = []
+        model = (tok, lambda x: SimpleNamespace(logits=x))
+        with patch.object(hf_models, "_finbert", model), patch.object(hf_models, "_chronos", Bolt()), \
+                patch.object(hf_models, "KEEP_SCORES", 3):
+            for _ in range(4):
+                t = threading.Thread(target=both)
+                t.start()
+                t.join()
+            self.assertEqual((len(ran), read), (1, ["a", "bb"]))
+            self.assertNotIn(threading.get_ident(), ran)
+            self.assertTrue(all(g == got[0] and g[0] == g[2] != g[1] for g in got) and len(got) == 4)
+            hf_models.finbert_sentiment(["c", "d"])
+            self.assertEqual(len(hf_models._scores), 3)
+            with patch.object(hf_models, "_finbert", (tok, model[1])):       # another model: read again
+                hf_models.finbert_sentiment(["d"])
+        self.assertEqual(read, ["a", "bb", "c", "d", "d"])
+
 
 class Api(unittest.TestCase):
     def test_routes(self):

@@ -24,8 +24,14 @@ everything is offline/local forever.
 import os
 import socket
 import threading
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 
 _lock = threading.Lock()
+# All model work runs in this one thread. torch keeps memory for every thread that
+# ever ran a model and does not give it back when the thread ends: about 11 MB per
+# news refresh, which grew Chronos by 5 MB a minute.
+_worker = ThreadPoolExecutor(1, thread_name_prefix="ai-models")
 
 
 def _hub_reachable(timeout=3):
@@ -67,6 +73,10 @@ def _cap_torch_threads():
 
 
 def _load_finbert():
+    return _finbert if _finbert is not None else _worker.submit(_read_finbert).result()
+
+
+def _read_finbert():
     global _finbert
     with _lock:
         if _finbert is not None:
@@ -91,6 +101,8 @@ def _load_finbert():
 
 
 FINBERT_BATCH = 16
+KEEP_SCORES = 3000               # headlines; most are the same at the next refresh
+_scores, _scored_by = OrderedDict(), None
 
 
 def finbert_available():
@@ -106,29 +118,52 @@ def finbert_sentiment(texts):
     fb = _load_finbert()
     if not fb:
         return None
-    tok, mdl = fb
     try:
-        import torch
-        texts, out = list(texts), []
-        with torch.no_grad():
-            # a few at a time: 300 headlines at once took 400 MB more and kept
-            # 310 MB of it, which crashed Chronos when the PC was short of memory
-            for i in range(0, len(texts), FINBERT_BATCH):
-                enc = tok(texts[i:i + FINBERT_BATCH], return_tensors="pt", padding=True,
-                          truncation=True, max_length=64)
-                probs = torch.softmax(mdl(**enc).logits, dim=-1)
-                # ProsusAI/finbert label order: positive, negative, neutral
-                out += (probs[:, 0] - probs[:, 1]).tolist()
-        return [max(-1.0, min(1.0, s)) for s in out]
+        texts, known = list(texts), {}
+        with _lock:
+            global _scored_by
+            if _scored_by is not fb:
+                _scores.clear()
+                _scored_by = fb
+            for t in texts:
+                if t in _scores:
+                    _scores.move_to_end(t)
+                    known[t] = _scores[t]
+        new = [t for t in dict.fromkeys(texts) if t not in known]
+        # a few at a time: 300 headlines at once took 400 MB more and kept 310 MB
+        # of it. A forecast can take its turn between two groups.
+        for i in range(0, len(new), FINBERT_BATCH):
+            part = new[i:i + FINBERT_BATCH]
+            known.update(zip(part, _worker.submit(_score, fb, part).result()))
+        with _lock:
+            if _scored_by is fb:
+                _scores.update((t, known[t]) for t in new)
+                while len(_scores) > KEEP_SCORES:
+                    _scores.popitem(last=False)
+        return [known[t] for t in texts]
     except Exception as e:
         STATUS["finbert"] = f"error ({str(e)[:60]})"
         return None
+
+
+def _score(fb, texts):
+    import torch
+    tok, mdl = fb
+    with torch.no_grad():
+        enc = tok(texts, return_tensors="pt", padding=True, truncation=True, max_length=64)
+        probs = torch.softmax(mdl(**enc).logits, dim=-1)
+        # ProsusAI/finbert label order: positive, negative, neutral
+        return [max(-1.0, min(1.0, s)) for s in (probs[:, 0] - probs[:, 1]).tolist()]
 
 
 # ------------------------------------------------------------------ #
 #  Amazon Chronos-Bolt - time-series foundation model forecaster
 # ------------------------------------------------------------------ #
 def _load_chronos():
+    return _chronos if _chronos is not None else _worker.submit(_read_chronos).result()
+
+
+def _read_chronos():
     global _chronos
     with _lock:
         if _chronos is not None:
@@ -167,36 +202,40 @@ def chronos_forecast(closes, horizon=12):
     if not cp:
         return None
     try:
-        import torch
-        ctx = torch.tensor(list(closes)[-160:], dtype=torch.float32)
-        # quantile forecast: [q10, q20, ..., q90]
-        # first argument by position: chronos-forecasting 1.x calls it
-        # "context", 2.x "inputs"
-        quantiles, _ = cp.predict_quantiles(
-            ctx, prediction_length=int(horizon),
-            quantile_levels=[0.1, 0.25, 0.5, 0.75, 0.9])
-        q = quantiles[0]                     # [horizon, 5]
-        last = float(ctx[-1])
-        med_end = float(q[-1, 2])            # median path at horizon
-        exp_move = (med_end - last) / last if last else 0.0
-        # prob_up: how many quantile-ends sit above the last close
-        ends = [float(q[-1, i]) for i in range(q.shape[1])]
-        prob_up = sum(1 for e in ends if e > last) / len(ends)
-        # scale expected move by recent volatility so the vote is comparable
-        # across assets: 1x the 20-bar sigma of returns -> ~60 points
-        import statistics
-        rets = [(closes[i] / closes[i - 1] - 1) for i in
-                range(max(1, len(closes) - 20), len(closes))]
-        sigma = (statistics.pstdev(rets) or 1e-6) * (horizon ** 0.5)
-        score = max(-100.0, min(100.0, (exp_move / sigma) * 60))
-        # blend with prob_up for stability
-        score = 0.7 * score + 0.3 * ((prob_up - 0.5) * 200)
-        return {"score": round(max(-100, min(100, score)), 1),
-                "prob_up": round(prob_up, 3),
-                "exp_move": round(exp_move * 100, 4)}
+        return _worker.submit(_forecast, cp, closes, horizon).result()
     except Exception as e:
         STATUS["chronos"] = f"error ({str(e)[:60]})"
         return None
+
+
+def _forecast(cp, closes, horizon):
+    import torch
+    ctx = torch.tensor(list(closes)[-160:], dtype=torch.float32)
+    # quantile forecast: [q10, q20, ..., q90]
+    # first argument by position: chronos-forecasting 1.x calls it
+    # "context", 2.x "inputs"
+    quantiles, _ = cp.predict_quantiles(
+        ctx, prediction_length=int(horizon),
+        quantile_levels=[0.1, 0.25, 0.5, 0.75, 0.9])
+    q = quantiles[0]                     # [horizon, 5]
+    last = float(ctx[-1])
+    med_end = float(q[-1, 2])            # median path at horizon
+    exp_move = (med_end - last) / last if last else 0.0
+    # prob_up: how many quantile-ends sit above the last close
+    ends = [float(q[-1, i]) for i in range(q.shape[1])]
+    prob_up = sum(1 for e in ends if e > last) / len(ends)
+    # scale expected move by recent volatility so the vote is comparable
+    # across assets: 1x the 20-bar sigma of returns -> ~60 points
+    import statistics
+    rets = [(closes[i] / closes[i - 1] - 1) for i in
+            range(max(1, len(closes) - 20), len(closes))]
+    sigma = (statistics.pstdev(rets) or 1e-6) * (horizon ** 0.5)
+    score = max(-100.0, min(100.0, (exp_move / sigma) * 60))
+    # blend with prob_up for stability
+    score = 0.7 * score + 0.3 * ((prob_up - 0.5) * 200)
+    return {"score": round(max(-100, min(100, score)), 1),
+            "prob_up": round(prob_up, 3),
+            "exp_move": round(exp_move * 100, 4)}
 
 
 def status():
