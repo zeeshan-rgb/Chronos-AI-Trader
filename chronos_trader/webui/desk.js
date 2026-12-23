@@ -57,18 +57,18 @@ const state = s => tag(words(s), STATE[s] || '');
 /* one line with optional band; hover shows the values; the table is the fallback */
 const charts = {};
 let chartNo = 0;
-function line(points, { band, unit = '', label, x = i => i + 1 }) {
+function line(points, { band, unit = '', label, x = i => i + 1, zero = true }) {
   if (points.length < 2) return '';
   const W = 860, H = 200, L = 58, R = 12, T = 10, B = 22, id = 'c' + chartNo++;
-  const all = [...points, ...(band ? band.flat() : []), 0];
+  const all = [...points, ...(band ? band.flat() : []), ...(zero ? [0] : [])];
   let lo = Math.min(...all), hi = Math.max(...all);
   if (hi === lo) hi = lo + 1;
   const X = i => L + (W - L - R) * i / (points.length - 1);
   const Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
   const path = a => a.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join('');
   charts[id] = { points, band, unit, x, X, L, W, R };
-  const grid = [lo, 0, hi].filter((v, i, a) => a.indexOf(v) === i &&
-    (v === 0 || Math.abs(Y(v) - Y(0)) > 14));
+  const grid = (zero ? [lo, 0, hi] : [lo, hi]).filter((v, i, a) => a.indexOf(v) === i &&
+    (!zero || v === 0 || Math.abs(Y(v) - Y(0)) > 14));
   return h`<div class="chart" data-chart="${id}"><svg viewBox="0 0 ${W} ${H}" role="img"
     aria-label="${label}">${grid.map(v => h`<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"
       stroke="${v === 0 ? '#23405f' : '#16233c'}"/><text x="${L - 6}" y="${Y(v) + 3}" text-anchor="end"
@@ -97,6 +97,24 @@ document.addEventListener('mousemove', e => {
   const left = c.X(i) * box.width / c.W;
   tip.style.left = Math.min(left + 8, box.width - tip.offsetWidth) + 'px';
 });
+
+/* ---------------- NSE India: to look at only ---------------- */
+let nseStock = null, nseWatch = null;
+const NSEAGE = r => tag({ closing: 'closing price', old: 'old', unknown: 'no time given' }[r.freshness] || r.freshness, r.freshness === 'closing' ? 'info' : r.freshness.startsWith('delayed') ? 'good' : 'amber');
+function nseView(s) {
+  const q = s.quote.records[0], p = s.history.records[0], a = s.actions.records[0], c = s.against.records[0], days = p ? p.values.days : [];
+  const jump = p && /split or bonus/.test(p.validation), was = days.slice(-21, -1), mean = was.reduce((t, x) => t + (x.volume || 0), 0) / (was.length || 1);
+  const why = [...new Set([s.quote, s.history, s.actions, s.against].map(x => x.error).filter(Boolean))];
+  return h`<div class="card" id="i-stock"><b>${s.symbol}</b> ${q ? NSEAGE(q) : ''} ${btn('Hide', 'nsehide')}
+    ${why.length ? h`<div class="note">${list(why)}</div>` : ''}
+    ${q ? h`<div class="tiles">${tile('price', num(q.values.last))}${tile('today', sign(q.values.pct, 2, '%'))}${tile('52-week low', num(q.values.year_low))}${tile('52-week high', num(q.values.year_high))}
+      ${c ? [tile('this stock, 12 months', sign(c.values.stock_pct, 1, '%')), tile(`${c.values.index}, 12 months`, sign(c.values.index_pct, 1, '%'))] : ''}
+      ${was.length > 9 && mean && !jump ? tile('last day\'s volume against usual', num(days.at(-1).volume / mean, 1) + 'x') : ''}</div>
+      <p class="meta">NSE's time: ${at(q.ts)}. ${q.validation === 'ok' ? '' : tag(q.validation, 'amber')} ${c && c.problems.length ? c.problems.join('; ') : ''}</p>` : ''}
+    ${p ? h`<h3>Closing price, last 3 months</h3>${p.validation === 'ok' ? '' : h`<div class="note">${list(p.problems)}</div>`}${line(days.map(x => x.close), { zero: false, label: `Closing price of ${s.symbol}`, x: i => days[i].date })}
+      <p class="meta">Old prices are not adjusted for splits and bonuses.</p>` : ''}
+    ${a ? h`<h3>Splits, bonuses and dividends, last 12 months</h3>${table(a.values.actions, [['Date', x => x.date], ['Kind', x => words(x.kind).toLowerCase()], ['What', x => x.what]], 'None.')}` : ''}</div>`;
+}
 
 /* ---------------- shared views ---------------- */
 const symbols = () => WATCH.map(a => h`<option>${a.symbol}</option>`);
@@ -501,6 +519,39 @@ const S = {
         ['Last error', s => s.last_error || '--'],
         ['Now', s => s.failures_in_a_row ? tag('not working', 'bad') : s.sent != null && !s.useful ? tag('nothing useful', 'amber') : tag('ok', 'good')]], 'No source has been asked yet.')}`; } },
 
+  india: { name: 'Indian Markets', every: 60000,
+    top: () => h`<h2>Indian Markets</h2><p>Figures from NSE India, to look at only. They are 1 to 3 minutes late while the market is
+      open. NSE does not allow them in paper trading, so Chronos never uses them for a setup, a vote or a trade.</p>
+      <div class="row"><label>NSE symbol<input id="i-s" maxlength="20" placeholder="RELIANCE"></label>${btn('Show stock', 'nsestock', '', 'primary')}</div>`,
+    load: async () => { const d = await api('india');
+      if (d.on) api('india/watch').then(w => { const first = !nseWatch; nseWatch = w.stocks; if (first && cur === 'india') draw(); }).catch(() => {});
+      return d; },
+    view: d => { if (!d.on) return h`<div class="note">This screen is switched off. To switch it on, add the line NSE_VIEW=true to the .env file and start Chronos again.</div>`;
+      const m = d.market.records[0], v = m && m.values, b = v && v.breadth, n = d.indices.records.find(r => r.instrument === 'NIFTY 50');
+      const cell = r => h`<b>${r.symbol}</b><div class="meta">${r.name}</div>`, day = x => sign(x, 2, '%');
+      const stocks = (rows, extra = []) => table(rows, [['Stock', cell], ['Price', r => num(r.last), 1], ['Today', r => day(r.pct), 1], ...extra, ['', r => btn('Show', 'nsestock', r.symbol)]], 'None.');
+      const index = (part, sorted) => h`${part.error ? h`<div class="note">${part.error}</div>` : ''}${table(sorted ? [...part.records].sort((a, c) => (c.values.pct ?? -99) - (a.values.pct ?? -99)) : part.records,
+        [['Index', r => h`<b>${r.instrument}</b> ${r.validation === 'ok' ? '' : tag(r.validation, 'amber')}`], ['Now', r => num(r.values.last), 1], ['Today', r => day(r.values.pct), 1],
+          ['Low', r => num(r.values.low), 1], ['High', r => num(r.values.high), 1], ['', r => NSEAGE(r)]], 'No figures.')}`;
+      return h`${d.market_open && !d.holidays_known ? h`<p class="meta">It is within market hours. Chronos does not know NSE's holidays yet: on a holiday the figures below are marked old.</p>` : ''}
+      <div class="tiles">${n ? [tile('NIFTY 50', num(n.values.last)), tile('today', day(n.values.pct))] : ''}
+        ${b ? [tile('stocks up', num(b.up, 0)), tile('stocks down', num(b.down, 0)), tile('at a 52-week high', num(v.new_highs, 0)), tile('at a 52-week low', num(v.new_lows, 0)), tile('India VIX, expected swings', num(v.vix.last))] : ''}</div>
+      ${m ? h`<p class="meta">${NSEAGE(m)} NSE's time: ${at(m.ts)}. Up and down count ${num(b.count, 0)} ${b.group}. ${m.validation === 'ok' ? '' : tag(m.validation, 'amber')}</p>` : h`<div class="note">${d.market.error}</div>`}
+      ${v && v.flagged.length ? h`<div class="note">Left out of the lists because the change shown looks like a share split or bonus, not a real move: ${v.flagged.map(f => `${f.name} (${signed(f.pct, 1)}%)`).join(', ')}.</div>` : ''}
+      ${nseStock ? nseView(nseStock) : ''}
+      <h3>Main indices</h3>${index(d.indices)}<h3>Sectors, best first</h3>${index(d.sectors, true)}
+      ${v ? h`<h3>Biggest gains in ${v.movers_of || 'the index'}</h3>${stocks(v.gainers)}<h3>Biggest falls in ${v.movers_of || 'the index'}</h3>${stocks(v.losers)}
+        <h3>Most money traded</h3>${stocks(v.by_value, [['Value', r => `₹${num(r.valueCrore, 0)} crore`, 1]])}
+        <h3>Most shares traded</h3>${stocks(v.by_volume, [['Shares', r => `${num(r.volume, 1)} ${r.volumeUnit || ''}`, 1]])}
+        <h3>New 52-week highs, most traded</h3>${stocks(v.highs)}<h3>New 52-week lows, most traded</h3>${stocks(v.lows)}` : ''}
+      <h3>Chronos's Indian stocks, as NSE shows them</h3>${nseWatch ? table(Object.entries(nseWatch), [['Stock', r => h`<b>${r[0]}</b>`],
+        ['Price', r => r[1].error ? '--' : num(r[1].records[0].values.last), 1], ['Today', r => r[1].error ? '--' : day(r[1].records[0].values.pct), 1],
+        ['52-week low', r => r[1].error ? '--' : num(r[1].records[0].values.year_low), 1], ['52-week high', r => r[1].error ? '--' : num(r[1].records[0].values.year_high), 1],
+        ['', r => r[1].error ? r[1].error : NSEAGE(r[1].records[0])], ['', r => r[1].error ? '' : btn('Show', 'nsestock', r[0])]], 'None on the list.') : none('Loading…')}
+      <h3>Source</h3>${table(d.sources, [['Source', s => ({ 'nse.live': 'NSE market data', 'nse.eod': 'NSE daily history' })[s.source]], ['Answers', s => num(s.answers, 0), 1], ['Failures', s => num(s.failures, 0), 1],
+        ['Last worked', s => ago(s.last_ok)], ['Now', s => s.failures_in_a_row ? tag('not working', 'bad') : tag('ok', 'good')]], 'Not asked yet.')}
+      <p class="meta">Source: National Stock Exchange of India (NSE). For information and learning only, not investment advice.</p>`; } },
+
   data: { name: 'Data Health', every: 10000,
     top: () => h`<h2>Data Health</h2><p>How well each price source is working and what is wrong with the prices it sent.
       This screen only reports. It does not block or change trades.</p>`,
@@ -562,7 +613,8 @@ const S = {
 
 /* what each screen shows, and the time of its newest data (not of the page) */
 const newest = a => Math.max(0, ...a.filter(Boolean)) || null;
-const KIND = { live: ['live', 'good'], paper: ['pretend money', 'info'], saved: ['saved records', ''], estimate: ['estimate', 'amber'], simulated: ['simulated', 'amber'] };
+const KIND = { live: ['live', 'good'], paper: ['pretend money', 'info'], saved: ['saved records', ''], estimate: ['estimate', 'amber'], simulated: ['simulated', 'amber'],
+  look: ['delayed, to look at only', 'amber'] };
 const ABOUT = {
   scanner: [['live'], ([o, m]) => newest((m.market || []).filter(x => !x.unselected && x.market_open).map(x => x.ts))],
   candidates: [['live', 'estimate'], d => newest(d.candidates.map(c => c.detected_at))],
@@ -572,7 +624,8 @@ const ABOUT = {
   size: [['estimate']], approval: [['live']], execution: [['saved'], ([d]) => newest(d.orders.map(o => o.updated))],
   alerts: [['saved'], d => newest(d.alerts.map(a => a.ts))], strategies: [['paper', 'saved'], d => newest(d.curve.map(p => p.t))],
   council: [['saved', 'estimate']], skeptic: [['saved'], d => newest(d.recent.map(n => n.ts))],
-  news: [['live', 'estimate'], d => newest(d.sources.map(s => s.last_ok))], data: [['live'], d => newest(d.series.map(s => s.checked))],
+  news: [['live', 'estimate'], d => newest(d.sources.map(s => s.last_ok))],
+  india: [['look'], d => newest(((d.market || {}).records || []).map(r => r.ts))], data: [['live'], d => newest(d.series.map(s => s.checked))],
   portfolio: [['paper'], ([d]) => newest(d.curve.map(p => p.t))], journal: [['paper', 'saved'], d => newest(d.journal.map(t => +t.closed_at || 0))],
   system: [['live'], d => d.ts],
 };
@@ -615,6 +668,9 @@ const A = {
     $('d-trace').scrollIntoView({ block: 'nearest' }); },
   untrace: () => { traceOut = ''; },
   frame: iv => { frame = iv; },
+  nsestock: async s => { const q = s || val('i-s').trim(); if (!q) throw new Error('type an NSE symbol first');
+    nseStock = await api('india/stock/' + encodeURIComponent(q)); await draw(); const el = $('i-stock'); if (el) el.scrollIntoView({ block: 'nearest' }); },
+  nsehide: () => { nseStock = null; },
   study1: id => { lab = id; },
   study: async () => { await api('study', { symbol: val('t-s'), interval: val('t-i'), bars: opt('t-b'), runs: opt('t-n'), seed: opt('t-seed'),
     risk_pct: opt('t-r'), miss_rate: (opt('t-miss') || 0) / 100, extra_cost_r: opt('t-x') || 0 }); toast('Study started'); },

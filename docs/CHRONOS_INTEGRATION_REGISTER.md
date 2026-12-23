@@ -17,7 +17,8 @@ Repositories used only as references are listed so the decision is recorded.
 
 Data sources (terms of use apply, free tiers, not redistributed): Binance,
 Binance.Vision, OKX, Kraken, Coinbase, Yahoo Finance, Stooq, Alpha Vantage,
-ForexFactory calendar, the RSS feeds listed in `news.py`, Groq and Gemini APIs.
+ForexFactory calendar, NSE India MCP servers (view only, off by default, see
+`NSE_USAGE_RESTRICTIONS.md`), the RSS feeds listed in `news.py`, Groq and Gemini APIs.
 
 ## Evaluated, not adopted
 

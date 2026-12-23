@@ -83,7 +83,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 
 <h2 id="tabs">Every screen, explained</h2>
 <p>Pick the screen you are looking at. You do not need to read them all.</p>
-<nav aria-label="Screens"><a href="#terminal">Terminal</a><a href="#scanner">Market Scanner</a><a href="#candidates">Trade Candidates</a><a href="#entry">Entry Monitor</a><a href="#exit">Exit Planner</a><a href="#time">Time Machine</a><a href="#risk">Risk Dashboard</a><a href="#together">Portfolio Intelligence</a><a href="#research">Research Lab</a><a href="#size">Position Sizing</a><a href="#approval">Order Approval</a><a href="#history">History</a><a href="#execution">Execution Monitor</a><a href="#alerts">Intelligent Alerts</a><a href="#strategies">Strategy Analytics</a><a href="#council">AI Council Intelligence</a><a href="#skeptic">Skeptic</a><a href="#news">News &amp; Events</a><a href="#data">Data Health</a><a href="#portfolio">Portfolio Performance</a><a href="#journal">Trade Journal</a><a href="#system">System Health</a></nav>
+<nav aria-label="Screens"><a href="#terminal">Terminal</a><a href="#scanner">Market Scanner</a><a href="#candidates">Trade Candidates</a><a href="#entry">Entry Monitor</a><a href="#exit">Exit Planner</a><a href="#time">Time Machine</a><a href="#risk">Risk Dashboard</a><a href="#together">Portfolio Intelligence</a><a href="#research">Research Lab</a><a href="#size">Position Sizing</a><a href="#approval">Order Approval</a><a href="#history">History</a><a href="#execution">Execution Monitor</a><a href="#alerts">Intelligent Alerts</a><a href="#strategies">Strategy Analytics</a><a href="#council">AI Council Intelligence</a><a href="#skeptic">Skeptic</a><a href="#news">News &amp; Events</a><a href="#india">Indian Markets</a><a href="#data">Data Health</a><a href="#portfolio">Portfolio Performance</a><a href="#journal">Trade Journal</a><a href="#system">System Health</a></nav>
 <p>Every screen has a line under its title. It says what you are looking at (<b>live</b>, <b>pretend money</b>, <b>saved records</b>, <b>estimate</b> or <b>simulated</b>) and how old the newest data is. <b>Not updating</b> means the numbers may be old: check that Chronos is still running.</p>
 <p><b>Halt trading</b>, at the top right, is the emergency brake. It stops new trades. Open trades keep their stops and targets.</p>
 <h3 id="terminal">Terminal: the main screen</h3>
@@ -377,6 +377,17 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>Sounds</td><td>Whether the headline sounds good or bad. A computer reads it and can be wrong.</td></tr>
 <tr><td>not news, too old</td><td>Pages that only show a share price, and articles older than two days. They are left out.</td></tr>
 <tr><td>The calendar is missing</td><td>Chronos cannot see big events, so it may not stop trades before them. Check the news yourself.</td></tr>
+</table></div>
+<h3 id="india">Indian Markets: NSE at a glance</h3>
+<p>This screen is only for looking. NSE does not allow its figures in paper trading, so nothing here changes what Chronos trades. It is off until you add <b>NSE_VIEW=true</b> to the .env file.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Delayed 1-3 min, closing price, old</td><td>How fresh the figure is. "Closing price" is the last price of the finished day.</td></tr>
+<tr><td>Stocks up, stocks down</td><td>How many NSE stocks rose or fell today. Many up means the whole market is rising, not just a few big names.</td></tr>
+<tr><td>52-week high or low</td><td>The highest or lowest price of the last year.</td></tr>
+<tr><td>India VIX</td><td>How big the price swings are that the market expects. Higher means more nervous.</td></tr>
+<tr><td>Left out of the lists</td><td>When a company splits its shares or gives bonus shares, the price per share drops but nobody loses money. Chronos does not show that as a fall.</td></tr>
+<tr><td>Show stock</td><td>Type a symbol, such as TCS, to see its price, the last 3 months, and how it did against NIFTY 50.</td></tr>
 </table></div>
 <h3 id="data">Data Health: are the prices good?</h3>
 <p>This screen only reports. It never blocks or changes a trade. Old, made-up or badly damaged prices are blocked by a separate check before every trade.</p>

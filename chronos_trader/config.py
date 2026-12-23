@@ -93,6 +93,10 @@ INDIA_EVENTS = os.getenv("INDIA_EVENTS", "report").strip().lower()
 if INDIA_EVENTS not in ("off", "report", "block"):
     INDIA_EVENTS = "report"
 
+# NSE India figures on screen (nse.py). To look at only: NSE's terms do not allow
+# them in paper trading, studies or learning, so no trading code can read them.
+NSE_VIEW = _flag("NSE_VIEW", False)
+
 # Network. Localhost unless a remote setup is configured on purpose.
 HOST = os.getenv("CHRONOS_HOST", "127.0.0.1")
 PORT = int(_num("CHRONOS_PORT", 8000, 1, 65535))

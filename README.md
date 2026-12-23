@@ -36,6 +36,7 @@ news, journal, backtest. The other tabs follow a trade from idea to result:
 | Time Machine | Replay, walk-forward and Monte Carlo on real history |
 | Strategy Analytics, AI Council Intelligence | Results by strategy; how often each member was right |
 | Portfolio Performance, Trade Journal | The paper account |
+| Indian Markets | NSE figures to look at only; off until `NSE_VIEW=true` in `.env` |
 
 **Halt trading** at the top right stops new orders at once.
 

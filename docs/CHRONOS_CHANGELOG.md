@@ -3,6 +3,23 @@
 Newest first. Commits are on `main` at
 https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
+## 2026-12-24
+
+- Memory growth fixed (`hf_models.py`). torch keeps memory for every thread that ran a
+  model, and each council check could start a new news thread that ran FinBERT: about
+  11 MB each time, 5 MB a minute. Both models now run in one lasting thread. A headline
+  already scored is not scored again, which also saves about 30 seconds of work per
+  news refresh.
+- New Indian Markets screen with NSE India figures (`nse.py`, `/api/v2/india`): indices,
+  sectors, breadth, movers, 52-week marks, and one stock with its history, splits and
+  comparison with NIFTY 50. Off until `NSE_VIEW=true`. For viewing only: NSE's terms ban
+  virtual trading with its data, so tests stop trading code from using it. Five `NSE_*`
+  documents.
+- Studies can use 4h and 1d candles (`core/research.py`, `core/timemachine.py`):
+  trades held for days, judged in blocks of weeks, several markets at a time with
+  `--workers`. Live trading cannot use them and 1h results are unchanged. Result:
+  none of 21 setups passed; 4h lost 0.04R a trade, 1d broke even.
+
 ## 2026-12-23
 
 - New file `docs/HOW_TO_TRADE.html`, a step-by-step guide: automatic and own trades,

@@ -10,7 +10,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import config, data_health, events, feeds, hf_models, market_hours, news, stories, trader
+from . import config, data_health, events, feeds, hf_models, market_hours, news, nse, stories, trader
 from .core import health, marketdata, portfolio, research, risk as risk_mod, scanner, sizing, skeptic
 from .core.gateway import Refused
 from .core.instruments import asset_of, fx_to_account, spec_for
@@ -411,6 +411,46 @@ def data_health_report():
     """How each price source is doing and what is wrong with each series.
     For information: nothing here changes a trade."""
     return data_health.HEALTH.report()
+
+
+def _india(fetch, *args):
+    """{"records": [...]} or {"error": why}: one missing part never hides the rest."""
+    try:
+        r = fetch(*args)
+    except nse.Unavailable as e:
+        return {"records": [], "error": str(e)}
+    return {"records": [x.as_dict() for x in (r if isinstance(r, list) else [r])], "error": None}
+
+
+# NSE figures are for the screen only: nothing below may store them or pass them on
+# (docs/NSE_USAGE_RESTRICTIONS.md).
+@router.get("/india")
+def india():
+    now = time.time()
+    status = market_hours.market_status(asset_of("NIFTY50"), now)
+    out = {"ts": now, "on": config.NSE_VIEW, "market_open": status["open"],
+           "holidays_known": status["holidays_known"]}
+    if config.NSE_VIEW:
+        out |= {"indices": _india(nse.indices, "derivatives"), "market": _india(nse.overview),
+                "sectors": _india(nse.indices, "sectoral")}
+        out["sources"] = [s for s in data_health.HEALTH.report(now=now)["sources"]
+                          if s["source"] in nse.URL]
+    return out
+
+
+@router.get("/india/watch")
+def india_watch():
+    """Chronos's own Indian stocks, as NSE shows them."""
+    return {"stocks": {a["symbol"]: _india(nse.quote, a["symbol"]) for a in config.WATCHLIST
+                       if a.get("yahoo", "").endswith(".NS")} if config.NSE_VIEW else {}}
+
+
+@router.get("/india/stock/{symbol}")
+def india_stock(symbol: str):
+    return {"symbol": symbol.strip().upper()[:20], "quote": _india(nse.quote, symbol),
+            "history": _india(nse.stock_history, symbol),
+            "actions": _india(nse.corporate_actions, symbol),
+            "against": _india(nse.against_index, symbol)}
 
 
 @router.get("/research")
