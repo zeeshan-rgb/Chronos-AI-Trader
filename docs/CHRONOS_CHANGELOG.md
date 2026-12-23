@@ -5,6 +5,8 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-23
 
+- New file `docs/HOW_TO_TRADE.html`, a step-by-step guide: automatic and own trades,
+  questions before approving, what makes a profit, and when to think about real money.
 - Strategy Analytics counts each timeframe separately and shows progress towards 30
   trades. Before, 5-minute and 1h trades were added together: of 14 closed trades
   only 5 belong to the 1h run. The "getting worse" check also looks at one timeframe.

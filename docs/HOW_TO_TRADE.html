@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How to trade with Chronos</title>
+<style>
+:root{--bg:#05080d;--panel:#0b1424;--line:#1c2f4d;--txt:#dbe8f7;--dim:#9db3cf;--cyan:#37c8f5;--gold:#f5b83d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.6 system-ui,'Segoe UI',sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:28px;margin:0 0 4px}
+h2{font-size:20px;color:var(--cyan);margin:38px 0 8px;scroll-margin-top:12px}
+p{margin:8px 0;max-width:70ch}
+.lead{color:var(--dim)}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
+nav a{color:var(--cyan);border:1px solid var(--line);border-radius:4px;padding:4px 10px;text-decoration:none;font-size:14px}
+nav a:hover,nav a:focus{border-color:var(--cyan)}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin:10px 0}
+th,td{text-align:left;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-weight:600;font-size:14px}
+td:first-child{width:210px;font-weight:600;color:var(--gold)}
+ol,ul{padding-left:22px;max-width:70ch}li{margin:5px 0}
+h3{font-size:18px;margin:34px 0 4px;scroll-margin-top:12px}
+td a,p a,li a{color:var(--cyan)}
+#up{position:fixed;right:16px;bottom:16px;background:var(--panel);color:var(--cyan);border:1px solid var(--line);border-radius:4px;padding:6px 12px;text-decoration:none;font-size:14px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 16px;margin:14px 0}
+@media(max-width:600px){td:first-child{width:38%}th,td{padding-right:10px}}
+</style></head><body><main>
+<h1>How to trade with Chronos</h1>
+<p class="lead">A simple plan, step by step. The blue links open the full user guide.</p>
+<nav><a href="#start">Start</a><a href="#way1">Let Chronos trade</a><a href="#way2">Choose trades yourself</a><a href="#check">Before you approve</a><a href="#profit">What makes a profit</a><a href="#week">Once a week</a><a href="#real">Real money</a></nav>
+<div class="box"><b>Read this first.</b> Nobody can promise you a profit. In the study of past prices, none of the 11 setups
+tested made money reliably after costs. So practise with pretend money. The aim is to lose little, find out what really works, and
+only then do more of it.</div>
+
+<h2 id="start">Before you start</h2>
+<ol>
+<li>Open a Command Prompt, type <b>chronos start</b> and leave that window open.</li>
+<li>Open <b>http://127.0.0.1:8000</b> in your browser.</li>
+<li>After every restart of Chronos or the PC, do this again and tick <b>AUTO-TRADE (PAPER)</b>. A Windows update can restart the PC too.</li>
+</ol>
+<div class="wrap"><table>
+<tr><th>Word</th><th>Simple meaning</th></tr>
+<tr><td>Paper trade</td><td>A practice trade with pretend money.</td></tr>
+<tr><td>BUY / SELL</td><td>BUY earns if the price goes up. SELL earns if it goes down.</td></tr>
+<tr><td>Stop</td><td>The price where the trade gives up, to keep the loss small.</td></tr>
+<tr><td>Target</td><td>The price where the trade takes its profit.</td></tr>
+<tr><td>R</td><td>The result compared with what you risked. Risk $20 and win $40: +2R. Risk $20 and lose it: -1R.</td></tr>
+</table></div>
+
+<h2 id="way1">Way 1: let Chronos trade (easiest)</h2>
+<ol>
+<li>Set <b>Bot TF</b> to <b>1h</b> and <b>Risk%</b> to <b>1</b> or lower.</li>
+<li>Tick <b>AUTO-TRADE (PAPER)</b> and keep the PC awake. Stops only work while Chronos is running.</li>
+<li>Leave the trades alone. Closing them early spoils the test.</li>
+<li>Look at the <b>1h</b> row in <a href="../chronos_trader/webui/guide.html#strategies">Strategy Analytics</a> once a day, until it reaches 30 trades.</li>
+</ol>
+
+<h2 id="way2">Way 2: choose the trades yourself</h2>
+<p>Do this with paper money or the <a href="../chronos_trader/webui/guide.html#mt5">MT5 demo</a>. Your own paper trades also count in the 1h row and use up the 6 places
+for open trades. While the 1h test is running, it is better to practise on the MT5 demo.</p>
+<ol>
+<li><b>Is it a good time?</b> <a href="../chronos_trader/webui/guide.html#system">System Health</a> shows no problem with jobs or prices.
+<a href="../chronos_trader/webui/guide.html#news">News &amp; Events</a> shows no big event soon for that market. <a href="../chronos_trader/webui/guide.html#risk">Risk Dashboard</a> has no full bar.</li>
+<li><b>Find an idea.</b> In <a href="../chronos_trader/webui/guide.html#candidates">Trade Candidates</a>, look only at <b>Confirmed</b> ones. If there are none, do not trade.</li>
+<li><b>Look at the chart.</b> For BUY, the price should be generally rising. For SELL, generally falling. If you cannot tell, skip it.</li>
+<li><b>Check the past.</b> In <a href="../chronos_trader/webui/guide.html#time">Time Machine</a>, press <b>Run study</b> for that market. If the average result is below 0R, skip it.</li>
+<li><b>Plan the way out.</b> In <a href="../chronos_trader/webui/guide.html#exit">Exit Planner</a>, pick the idea and keep the stop from the setup. A target of 1.5 to 2R is reasonable. Press <b>Prepare order</b>.</li>
+<li><b>Read the order.</b> In <a href="../chronos_trader/webui/guide.html#approval">Order Approval</a>, answer the questions below. You have 3 minutes.</li>
+<li><b>Approve it, then leave it alone.</b> The stop and target do the work. Never move a stop further away.</li>
+<li><b>Learn from it.</b> When it closes, read why in <a href="../chronos_trader/webui/guide.html#journal">Trade Journal</a>.</li>
+</ol>
+
+<h2 id="check">Before you press Approve</h2>
+<div class="wrap"><table>
+<tr><th>Question</th><th>Good answer</th></tr>
+<tr><td>Does it say PASS?</td><td>Yes. If it is blocked, leave it. Do not look for a way around the rule.</td></tr>
+<tr><td>Can I accept the loss?</td><td>Look at <b>Loss at the stop, costs in</b>. Imagine it is already gone. If that hurts, the trade is too big.</td></tr>
+<tr><td>What does the skeptic say?</td><td>No <b>strong</b> reason against it.</td></tr>
+<tr><td>Is it a new bet?</td><td><a href="../chronos_trader/webui/guide.html#together">Portfolio Intelligence</a> shows no open trade that is nearly the same.</td></tr>
+<tr><td>Why am I doing this?</td><td>"The plan says so." Not "I want my money back" and not "I am bored".</td></tr>
+</table></div>
+
+<h2 id="profit">What really makes a profit</h2>
+<p>You do not need to win most trades. You need your wins to be big enough to pay for your losses and costs.</p>
+<div class="wrap"><table>
+<tr><th>If a win is</th><th>and a loss is 1R, you must win more than</th></tr>
+<tr><td>1R</td><td>50 of 100 trades</td></tr>
+<tr><td>1.5R</td><td>40 of 100 trades</td></tr>
+<tr><td>2R</td><td>33 of 100 trades</td></tr>
+</table></div>
+<p>Costs are extra, so you need a little more than this. A far target pays more but is reached less often.</p>
+<ul>
+<li><b>Keep losses small.</b> Lose 10% and you need 11% to get back. Lose 50% and you need 100%.</li>
+<li><b>Trade less, but better.</b> Every trade costs money, and skipping a doubtful one is free.</li>
+<li><b>Risk more only after proof, never to win money back.</b> Risking twice as much also doubles the losses.</li>
+<li><b>Follow the results, not the feeling.</b> Five wins in a row can be luck.</li>
+</ul>
+
+<h2 id="week">Once a week, 10 minutes</h2>
+<ol>
+<li>Open <a href="../chronos_trader/webui/guide.html#strategies">Strategy Analytics</a> and look at <b>95% range of the average</b> for your timeframe.</li>
+<li>Whole range <b>above 0</b>: a good sign. <b>Below 0</b>: it is losing. <b>From below to above 0</b>: nobody knows yet, so keep testing.</li>
+<li>In <a href="../chronos_trader/webui/guide.html#journal">Trade Journal</a>, read your three biggest losses. Did you follow the plan? If not, fix that first.</li>
+<li>Change at most one thing at a time, and write it down. After a change, start counting to 30 again.</li>
+</ol>
+
+<h2 id="real">What about real money?</h2>
+<p>Not now. Think about it only when <b>all</b> of these are true, and even then profit is not certain:</p>
+<ul>
+<li>At least 30 closed trades for a first look, and then several months more in different kinds of market.</li>
+<li>The whole 95% range of the average is above 0 after costs.</li>
+<li>The MT5 demo gives about the same results as paper.</li>
+<li>You could lose all of that money and still pay for everything you need. Never use borrowed money.</li>
+</ul>
+</main></body></html>
