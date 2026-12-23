@@ -43,7 +43,7 @@ from .. import config, data_health
 from . import timemachine as tm
 from .contracts import new_id
 from .instruments import asset_of, spec_for
-from .marketdata import REAL_SOURCES, STEP
+from .marketdata import REAL_SOURCES, STEP, _sound
 
 SCHEMA = 1
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,6 +67,10 @@ PASS_MARKS = {
     "alpha": 0.05,               # after Holm correction across all hypotheses
     "dsr_min": 0.95,             # deflated Sharpe ratio needed
 }
+
+# Trades that overlap are not separate evidence, so whole blocks of days are
+# resampled together. Longer candles mean longer trades and longer blocks.
+BLOCK_DAYS = {"4h": 7, "1d": 28}
 
 # Close to the 2026-12-22 study (8 crypto, 10 forex, 12 stocks, 3 funds,
 # 3 indices, 3 futures). That run's exact list was not saved; this one is.
@@ -149,11 +153,11 @@ def _day(t):
     return int(t // 86400)
 
 
-def day_bootstrap(trades, runs=2000, seed=1):
-    """Averages of R when whole days are drawn with replacement."""
+def day_bootstrap(trades, runs=2000, seed=1, block=1):
+    """Averages of R when whole blocks of `block` days are drawn with replacement."""
     by = {}
     for t in trades:
-        by.setdefault(_day(t["opened"]), []).append(t["r"])
+        by.setdefault(_day(t["opened"]) // block, []).append(t["r"])
     days = list(by.values())
     if len(days) < 5:           # too few days to say anything about a range
         return np.array([])
@@ -196,7 +200,7 @@ def deflated_sharpe(rs, trial_sharpes):
             "trials": N}
 
 
-def judge(trades, marks=PASS_MARKS, seed=1):
+def judge(trades, marks=PASS_MARKS, seed=1, block=1):
     """One hypothesis: older part, newest part, day-clustered range and p-value."""
     ts = sorted(trades, key=lambda t: t["opened"])
     cut = int(len(ts) * marks["older_share"])
@@ -205,7 +209,7 @@ def judge(trades, marks=PASS_MARKS, seed=1):
            "newest": tm.metrics([t["r"] for t in new]),
            "all": tm.metrics([t["r"] for t in ts]) | {"by_day": tm.time_metrics(ts)},
            "split_at": new[0]["opened"] if new else None}
-    boot = day_bootstrap(new, marks["bootstrap_runs"], seed)
+    boot = day_bootstrap(new, marks["bootstrap_runs"], seed, block)
     if len(new) >= 2 and len(boot):
         out["newest_ci95_days"] = [round(float(np.percentile(boot, 2.5)), 4),
                                    round(float(np.percentile(boot, 97.5)), 4)]
@@ -232,15 +236,56 @@ def _costs(asset):
             "commission_bp": s.commission_bp, "round_trip_bp": s.round_trip_bp}
 
 
+def _long_history(asset, interval, bars):
+    """4h and 1d candles. The live feed does not serve these."""
+    from .. import feeds
+    if asset["type"] == "crypto":
+        for name, host in (("binance", "https://api.binance.com"),
+                           ("binance.vision", "https://data-api.binance.vision")):
+            try:
+                return feeds._binance_pages(asset["symbol"], interval, bars, host)[-bars:], name
+            except Exception:
+                continue
+        return [], "none"
+    if interval == "1d":
+        return feeds._yahoo(asset["yahoo"], "1d", bars, "10y"), "yahoo"
+    rows, source = feeds.get_history(asset, "1h", bars * 4)
+    return feeds._resample(rows, 4, 3600)[-bars:], source
+
+
 def _fetch(asset, interval, bars):
     from .. import feeds
-    rows, source = feeds.get_history(asset, interval, bars)
+    rows, source = (_long_history if interval in tm.SWING else feeds.get_history)(
+        asset, interval, bars)
+    if interval in tm.SWING:        # as the live scanner does with damaged candles
+        rows = [b for b in rows if _sound(b)]
     now = time.time()
     return [b for b in rows if b["t"] + STEP[interval] <= now], source
 
 
+def _one_market(job):
+    """The simulated trades of one market and candle size."""
+    asset, iv, rows, source = job
+    found = tm.find_trades(asset, rows, iv, source)
+    mine = []
+    for s in sorted({t["strategy"] for t in found}):
+        mine += tm.one_at_a_time(found, {s})     # one open trade per market and setup
+    return [_trade_row(asset, iv, t) for t in mine]
+
+
+def _each_market(jobs, workers):
+    """Results in the order of `jobs`, whatever finishes first."""
+    if workers <= 1:
+        yield from map(_one_market, jobs)
+        return
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(workers) as pool:
+        yield from pool.map(_one_market, jobs)
+
+
 def run_study(symbols=None, intervals=("1h",), bars=3000, *, name="", seed=1,
-              datasets=None, store=None, progress=print, marks=None, rerun_of=None):
+              datasets=None, store=None, progress=print, marks=None, rerun_of=None,
+              workers=1):
     """Run, judge and store a study. `datasets` ({"SYMBOL|interval": id}) makes
     it use saved candles instead of fetching new ones."""
     from .store import get_store
@@ -248,7 +293,7 @@ def run_study(symbols=None, intervals=("1h",), bars=3000, *, name="", seed=1,
     marks = dict(marks or PASS_MARKS)
     symbols = list(symbols or BASELINE_UNIVERSE)
     started = time.time()
-    used, skipped, trades = [], [], []
+    used, skipped, trades, jobs = [], [], [], []
     for iv in intervals:
         for sym in symbols:
             asset = asset_of(sym)
@@ -276,22 +321,21 @@ def run_study(symbols=None, intervals=("1h",), bars=3000, *, name="", seed=1,
             if bad:
                 skipped.append({"symbol": sym, "interval": iv, "why": bad})
                 continue
-            found = tm.find_trades(asset, rows, iv, source)
-            mine = []
-            for s in sorted({t["strategy"] for t in found}):
-                mine += tm.one_at_a_time(found, {s})     # one open trade per market and setup
-            trades += [_trade_row(asset, iv, t) for t in mine]
             quality = data_health.inspect(asset, rows, STEP[iv], now=rows[-1]["t"] + STEP[iv])
             used.append(meta | {"costs": _costs(asset), "quality": {
                 k: quality[k] for k in ("duplicates", "conflicting", "damaged", "off_schedule",
                                         "missing", "maybe_missing")}})
-            progress(f"{iv} {sym}: {len(rows)} candles from {source}, {len(mine)} trades")
+            jobs.append((asset, iv, rows, source))
+    for (asset, iv, rows, source), mine in zip(jobs, _each_market(jobs, workers)):
+        trades += mine
+        progress(f"{iv} {asset['symbol']}: {len(rows)} candles from {source}, {len(mine)} trades")
 
     hyps = []
     for iv in intervals:
         for s in sorted({t["strategy"] for t in trades if t["interval"] == iv}):
             group = [t for t in trades if t["interval"] == iv and t["strategy"] == s]
-            hyps.append({"interval": iv, "strategy": s} | judge(group, marks, seed))
+            hyps.append({"interval": iv, "strategy": s}
+                        | judge(group, marks, seed, BLOCK_DAYS.get(iv, 1)))
     adj = holm([h["p_value"] for h in hyps])
     sharpes = [h["all"].get("sharpe_per_trade") for h in hyps]
     for h, p in zip(hyps, adj):
@@ -326,10 +370,12 @@ def run_study(symbols=None, intervals=("1h",), bars=3000, *, name="", seed=1,
     rec = {
         "id": new_id("exp"), "schema": SCHEMA, "kind": "study", "name": name,
         "created": time.time(), "code_version": code_version(), "rules_hash": rules_hash(),
-        "seed": seed, "pass_marks": marks, "assumptions": tm.ASSUMPTIONS,
+        "seed": seed, "pass_marks": marks, "assumptions": tm.ASSUMPTIONS
+        + (tm.SWING_ASSUMPTIONS if tm.SWING & set(intervals) else []),
         "parameters": {"symbols": symbols, "intervals": list(intervals), "bars": bars,
                        "one_open_trade_per": "market and setup",
-                       "warmup_candles": tm.WARMUP},
+                       "warmup_candles": tm.WARMUP,
+                       "block_days": {iv: BLOCK_DAYS.get(iv, 1) for iv in intervals}},
         "datasets": used, "skipped": skipped, "results": results,
         "results_sha256": hashlib.sha256(json.dumps(results, sort_keys=True).encode())
         .hexdigest(),
@@ -347,7 +393,7 @@ def run_study(symbols=None, intervals=("1h",), bars=3000, *, name="", seed=1,
     return rec
 
 
-def rerun(eid, store=None, progress=print):
+def rerun(eid, store=None, progress=print, workers=1):
     """Repeat a study on its saved candles; report whether results match."""
     from .store import get_store
     store = store or get_store()
@@ -358,7 +404,7 @@ def rerun(eid, store=None, progress=print):
     p = old["parameters"]
     new = run_study(p["symbols"], p["intervals"], p["bars"], name=old["name"],
                     seed=old["seed"], datasets=ds, store=store, progress=progress,
-                    marks=old["pass_marks"], rerun_of=eid)
+                    marks=old["pass_marks"], rerun_of=eid, workers=workers)
     same = new["results_sha256"] == old["results_sha256"]
     note = {"identical": same, "same_rules": new["rules_hash"] == old["rules_hash"]}
     if not same and note["same_rules"]:
@@ -522,18 +568,22 @@ def main(argv=None):
     s.add_argument("--bars", type=int, default=3000)
     s.add_argument("--seed", type=int, default=1)
     s.add_argument("--name", default="")
+    s.add_argument("--workers", type=int, default=1, help="markets studied at the same time")
     sub.add_parser("list")
     for c in ("show", "rerun"):
-        sub.add_parser(c).add_argument("id")
+        x = sub.add_parser(c)
+        x.add_argument("id")
+        if c == "rerun":
+            x.add_argument("--workers", type=int, default=1)
     sub.add_parser("import").add_argument("folder")
     a = ap.parse_args(argv)
     if a.cmd == "study":
         rec = run_study([x for x in a.symbols.split(",") if x] or None,
                         [x for x in a.intervals.split(",") if x], a.bars,
-                        name=a.name, seed=a.seed)
+                        name=a.name, seed=a.seed, workers=a.workers)
         print(_summary(rec))
     elif a.cmd == "rerun":
-        print(_summary(rerun(a.id)))
+        print(_summary(rerun(a.id, workers=a.workers)))
     elif a.cmd == "import":
         new = import_studies(a.folder)
         print(f"{len(new)} studies added" + (": " + ", ".join(new) if new else ""))

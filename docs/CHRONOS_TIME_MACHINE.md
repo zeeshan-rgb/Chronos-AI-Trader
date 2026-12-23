@@ -121,3 +121,30 @@ candles per market, 19,465 trades. Its repeat from the saved candles
 
 The candles, trades and record are on this computer only, in
 `data_store/studies/2026-12-22_1h` (not in Git).
+
+### Longer candles (2026-12-23, 4h and 1d)
+
+`--intervals 4h,1d` works for studies only; live trading stops at 1h. Trades are
+held overnight and over weekends, and stocks are not closed before the market
+closes. Trades that last for days overlap, so whole weeks (4h) or four-week blocks
+(1d) are resampled together instead of days. `--workers 3` studies three markets at
+a time and gives the same results.
+
+Experiment `exp_167c56e97f7a4350`, seed 1: 4h candles of about 2 years on 39
+markets, 1d candles of up to 10 years on 37 markets. EURUSD and GBPUSD are missing
+from 1d because the internet connection failed for a moment. Not repeated yet.
+
+| Candles | Trades | Average after costs | 95% range | Costs |
+|---|---|---|---|---|
+| 1h (first study) | 19,465 | -0.07R | -0.08 to -0.06 | 0.08R |
+| 4h | 11,912 | -0.04R | -0.06 to -0.02 | 0.05R |
+| 1d | 9,187 | 0.00R | -0.02 to +0.02 | 0.02R |
+
+- **None of the 21 setups passed.** Longer candles lose less, mostly because costs
+  are a smaller share. 1d breaks even; it does not earn.
+- `flag` came closest, positive on 1d in both parts (+0.07R and +0.11R), but its
+  range reaches below zero and it is not significant after correction (Holm p = 1.0).
+- On 1d, BUY trades in stocks, funds and indices gained and SELL trades lost.
+  These markets rose over the ten years, and the stocks are ones that are large
+  today, so this is not evidence for the setups.
+- Overnight fees and dividends are left out. Fees would make results worse.

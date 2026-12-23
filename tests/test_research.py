@@ -108,7 +108,7 @@ class Studies(unittest.TestCase):
         self.assertEqual(len(a["datasets"]), 2)
         self.assertGreater(a["results"]["by_interval"]["15m"]["trades"], 20)
         MARKET.set("BTCUSDT", walk(500, 1000, "15m", seed=99), "15m")     # the feed moved on
-        b = research.rerun(a["id"], self.store, lambda *_: None)
+        b = research.rerun(a["id"], self.store, lambda *_: None, workers=2)   # same, faster
         self.assertEqual(b["comparison"], {"identical": True, "same_rules": True})
         self.assertEqual((b["rerun_of"], b["results"]), (a["id"], a["results"]))
         self.assertEqual(len(self.store.experiments()), 2)
@@ -143,6 +143,62 @@ class Studies(unittest.TestCase):
             json.dump(d, f)
         with self.assertRaises(ValueError):
             research.load_dataset(did)
+
+
+class LongCandles(unittest.TestCase):
+    """4h and 1d: trades are held for days, stocks included."""
+
+    @staticmethod
+    def stock(n=900, seed=3, step=86400):
+        rnd, a, out, c, t = random.Random(seed), asset_of("AAPL"), [], 200.0, 1_600_000_000
+        while len(out) < n:
+            t += DAY
+            b = market_hours.session_bounds(a, t)
+            if b and (not out or b[0] > out[-1]["t"]):
+                o, c = c, c * (1 + rnd.gauss(0, 0.03 if rnd.random() < 0.08 else 0.012))
+                out.append({"t": b[0], "o": o, "c": c, "h": max(o, c) * 1.004,
+                            "l": min(o, c) * 0.996, "v": 1e6 * (1 + 2 * rnd.random())})
+        return out
+
+    def test_stock_trades_last_for_days_and_start_after_weekends(self):
+        bars = self.stock()
+        ts = tm.find_trades(asset_of("AAPL"), bars, "1d", "yahoo")
+        self.assertGreater(len(ts), 30)
+        self.assertFalse([t for t in ts if t["reason"] == "Session close"])
+        self.assertGreater(max(t["exit_i"] - t["entry_i"] for t in ts), 2)
+        gaps = {round((bars[t["entry_i"]]["t"] - bars[t["entry_i"] - 1]["t"]) / DAY) for t in ts}
+        self.assertTrue(gaps & {3, 4}, gaps)
+
+    def test_no_setup_sees_the_future(self):
+        r = research.lookahead_check(asset_of("AAPL"), self.stock(), "1d", "yahoo", spots=6)
+        self.assertTrue(r["ok"], r)
+        self.assertGreater(r["decisions_compared"], 10)
+
+    def test_overlapping_trades_are_judged_in_blocks(self):
+        # good and bad weeks: every trade of one week ends the same way
+        rnd, ts = random.Random(4), []
+        for w in range(60):
+            r = rnd.choice((1.2, -1.0))
+            ts += [{"opened": (7 * w + d) * DAY, "r": r} for d in range(7)]
+        wide = [max(b) - min(b) for b in (research.day_bootstrap(ts, block=1),
+                                          research.day_bootstrap(ts, block=7))]
+        self.assertGreater(wide[1], 1.8 * wide[0])
+
+    def test_where_long_candles_come_from(self):
+        from chronos_trader import feeds
+        hours = [{"t": 3600.0 * k, "o": 1, "h": 2, "l": 1, "c": 1, "v": 1} for k in range(4000, 4080)]
+        with mock.patch.object(feeds, "get_history", return_value=(hours, "yahoo")):
+            rows, src = research._fetch(asset_of("EURUSD"), "4h", 50)
+        self.assertEqual((len(rows), src, rows[1]["t"] - rows[0]["t"], rows[0]["v"]),
+                         (20, "yahoo", 14400, 4))
+        broken = dict(hours[5], l=1.5)                      # a low above the open
+        with mock.patch.object(feeds, "_yahoo", return_value=hours[:5] + [broken]) as y:
+            self.assertEqual(len(research._fetch(asset_of("AAPL"), "1d", 50)[0]), 5)
+        self.assertEqual(y.call_args.args[1:], ("1d", 50, "10y"))
+
+    def test_live_trading_cannot_use_them(self):
+        from chronos_trader import feeds
+        self.assertFalse(tm.SWING & set(feeds.VALID_INTERVALS))
 
 
 class Migration(unittest.TestCase):

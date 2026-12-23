@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 from .. import feeds
 
 STEP = {"1m": 60, "2m": 120, "5m": 300, "10m": 600, "15m": 900, "30m": 1800,
-        "1h": 3600}
+        "1h": 3600,
+        "4h": 14400, "1d": 86400}      # studies only; live trading stops at 1h
 # sources known to serve the requested intraday timeframe
 REAL_SOURCES = {"binance", "binance.vision", "okx", "kraken", "coinbase", "yahoo"}
 

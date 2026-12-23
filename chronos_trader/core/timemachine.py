@@ -26,6 +26,8 @@ WARMUP = 220
 MIN_TRADES = 30
 MIN_SESSIONS = 20
 MAX_RUNS = 50_000
+SWING = {"4h", "1d"}           # trades that are held overnight and over weekends
+SWING_GAP = 5 * 86400          # the next candle may be this far off (long weekend)
 
 ASSUMPTIONS = [
     "Only completed candles are used; an entry fills at the next candle's open.",
@@ -34,6 +36,13 @@ ASSUMPTIONS = [
     "Costs per trade: spread, slippage and commission from core/instruments.py "
     "(cautious estimates, not your broker's).",
     "No news filter, AI Council vote or higher-timeframe check in replays.",
+]
+
+SWING_ASSUMPTIONS = [
+    "4h and 1d trades are held overnight and over weekends; stocks are not closed "
+    "before the market closes.",
+    "Overnight fees (swap, borrowing for a SELL) and dividends are not included.",
+    "An idea expires after four candles of that market, not four times the clock time.",
 ]
 
 
@@ -151,14 +160,15 @@ def _window(symbol, interval, source, bars, i):
     return s
 
 
-def simulate_trade(asset, bars, i, side, stop, target, params, spec, step, invalidation=None):
+def simulate_trade(asset, bars, i, side, stop, target, params, spec, step, invalidation=None,
+                   flat=True):
     """Enter at the open of candle i and manage it with the live rules."""
     d = 1 if side == "BUY" else -1
     fill = spec.fill_price(bars[i]["o"], d == 1)
     if (fill - stop) * d <= 0 or (target - fill) * d <= 0:
         return None
     plan = exits.build_plan("sim", asset, side, fill, stop, params, bars[i]["t"],
-                            target=target, invalidation=invalidation)
+                            target=target, invalidation=invalidation, flat=flat)
     p = exits.new_state(side, fill, stop, target, plan.model_dump(), bars[i]["t"])
     left, fills, reason = 1.0, [], "End of data"
     a = ind.atr(bars[max(0, i - 60):i]) or abs(fill - stop) / 2
@@ -188,13 +198,14 @@ def simulate_trade(asset, bars, i, side, stop, target, params, spec, step, inval
 def find_trades(asset, bars, interval, source, progress=None):
     """Every trade the scanner and entry rules would have taken, each on its
     own (they may overlap). Nothing after candle i is visible at candle i."""
-    spec, step = spec_for(asset), STEP[interval]
+    spec, step, swing = spec_for(asset), STEP[interval], interval in SWING
     waiting, out = [], []
     for i in range(WARMUP, len(bars) - 1):
         now = bars[i]["t"] + step
         if progress and i % 200 == 0:
             progress(i / len(bars))
-        if not market_hours.market_status(asset, bars[i]["t"])["open"]:
+        # long candles start on the clock, not at the market's opening bell
+        if not swing and not market_hours.market_status(asset, bars[i]["t"])["open"]:
             continue
         snap = _window(asset["symbol"], interval, source, bars, i)
         keep = []
@@ -202,10 +213,10 @@ def find_trades(asset, bars, interval, source, progress=None):
             plan = entry_mod.evaluate(c, snap, None, now)
             if plan.state == "confirmed":
                 # the next candle must belong to the same session
-                if bars[i + 1]["t"] - bars[i]["t"] <= 2 * step:
+                if bars[i + 1]["t"] - bars[i]["t"] <= (SWING_GAP if swing else 2 * step):
                     t = simulate_trade(asset, bars, i + 1, c.direction, c.stop,
                                        c.targets[-1], _params(c), spec, step,
-                                       c.invalidation)
+                                       c.invalidation, flat=not swing)
                     if t:
                         out.append(t | {"strategy": c.strategy, "regime": c.regime,
                                         "signal_i": i, "score": c.setup_score})
@@ -214,6 +225,9 @@ def find_trades(asset, bars, interval, source, progress=None):
         waiting = keep
         for c in scanner.scan(asset, snap):
             if not any(w.direction == c.direction for w in waiting):
+                if swing:        # only candle times are looked up, never prices
+                    ahead = bars[min(i + scanner.TTL_BARS, len(bars) - 1)]["t"] + step
+                    c = c.model_copy(update={"expires_at": max(c.expires_at, ahead)})
                 waiting.append(c)
     return out
 
