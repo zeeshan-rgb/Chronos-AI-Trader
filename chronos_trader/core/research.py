@@ -383,6 +383,77 @@ def import_studies(folder, store=None):
     return new
 
 
+# ------------------------------------------------------------- dashboard
+def catalogue(store, limit=50):
+    """Saved studies, newest first, and whether a repeat gave the same result."""
+    out, sums = [], {}
+    for row in store.experiments(limit):
+        rec = store.experiment(row["id"])
+        sums[rec["id"]] = rec["results_sha256"]
+        out.append({k: rec.get(k) for k in ("id", "name", "created", "verdict", "code_version",
+                                            "rules_hash", "seed", "rerun_of", "seconds")}
+                   | {"markets": len({d["symbol"] for d in rec["datasets"]}),
+                      "same_rules_now": rec["rules_hash"] == rules_hash(),
+                      "trades": sum(m.get("trades", 0)
+                                    for m in rec["results"]["by_interval"].values())})
+    for r in out:
+        of = r["rerun_of"]
+        r["repeat_matches"] = None if of not in sums else sums[of] == sums[r["id"]]
+    return out
+
+
+def _trades_file(rec):
+    """The saved trades of a study, only when they lie in the data folder."""
+    home, name = Path(config.DATA_DIR).resolve(), Path(str(rec.get("trades_file"))).name
+    folders = [home]
+    if rec.get("imported_from"):
+        folders.append(Path(rec["imported_from"]).resolve())
+    for f in folders:
+        path = f / "research" / "experiments" / name
+        if f.is_relative_to(home) and path.is_file():
+            return path
+    return None
+
+
+def curve(rec, points=240):
+    """All simulated trades added up by closing time, in R, or [] without the file.
+    Trades of many markets overlap, so this is not what one account would earn."""
+    path = _trades_file(rec)
+    if not path:
+        return []
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            done = sorted((t["closed"], t["r"]) for t in json.load(f))
+    except (OSError, EOFError, ValueError, KeyError, TypeError):
+        return []
+    if not done:
+        return []
+    total = np.cumsum([r for _, r in done])
+    keep = sorted({int(i) for i in np.linspace(0, len(done) - 1, min(points, len(done)))})
+    return [{"t": done[i][0], "r": round(float(total[i]), 2)} for i in keep]
+
+
+def details(eid, store):
+    """One study for the Research Lab: every number is from the saved record."""
+    rec = store.experiment(eid)
+    if not rec:
+        return None
+    ds = rec["datasets"]
+    keep = ("id", "name", "created", "verdict", "code_version", "rules_hash", "seed", "rerun_of",
+            "seconds", "pass_marks", "assumptions", "parameters", "skipped", "results_sha256")
+    return {k: rec.get(k) for k in keep} | {
+        "by_interval": rec["results"]["by_interval"],
+        "setups": sorted(({k: h.get(k) for k in (
+            "interval", "strategy", "trades", "older", "newest", "newest_ci95_days", "p_holm",
+            "deflated_sharpe", "decay_r", "checks", "passes")} for h in
+            rec["results"]["hypotheses"]), key=lambda h: -(h["newest"].get("expectancy_r") or -99)),
+        "data": [{k: d.get(k) for k in ("symbol", "interval", "source", "candles", "start", "end",
+                                        "id", "costs")} for d in ds],
+        "from": min((d["start"] for d in ds), default=None),
+        "to": max((d["end"] for d in ds), default=None),
+        "same_rules_now": rec["rules_hash"] == rules_hash(), "curve": curve(rec)}
+
+
 # ------------------------------------------------------------- look-ahead
 def _bend(bars, cut, k):
     """The same candles, with every price from `cut` on multiplied by k."""

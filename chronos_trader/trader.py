@@ -17,7 +17,7 @@ import time
 import uuid
 
 from . import config, data_health, feeds, council, chronos_brain, llm, news, market_hours
-from .core import exits, marketdata
+from .core import exits, health, marketdata
 from .core.instruments import asset_of, spec_for
 from .core.pipeline import Pipeline
 
@@ -340,6 +340,7 @@ class TradingEngine:
     # -------------------------------------------------------------- #
     def _news_loop(self):
         while self.running:
+            health.BEATS.beat("news")
             try:
                 self.act("news", f"scraping {len(news.FEEDS)} news sources "
                          "(Yahoo, CNBC, Bloomberg, NSE, BSE, Investing, Nasdaq, "
@@ -364,6 +365,7 @@ class TradingEngine:
         """Fast loop: track every asset's live price + manage open positions."""
         cycle = 0
         while self.running:
+            health.BEATS.beat("prices")
             cycle += 1
             fetched = 0
             for asset in config.WATCHLIST:
@@ -619,6 +621,7 @@ class TradingEngine:
         """Slow loop: run full AI-council analysis asset-by-asset, auto trade."""
         time.sleep(8)
         while self.running:
+            health.BEATS.beat("council")
             asset = config.WATCHLIST[self.scan_idx % len(config.WATCHLIST)]
             self.scan_idx += 1
             try:

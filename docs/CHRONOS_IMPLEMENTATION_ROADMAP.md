@@ -48,7 +48,7 @@ the whole suite passing, nothing existing broken. No phase turns on real money.
 | E5 News and macro | Duplicate story detection, source reliability, India events (RBI, CPI), event-to-asset relevance | `news.py`, `earnings.py` | Duplicates collapse; restrictions tested by time and currency | Built and tested; the new news score only watches and India events do not block (`INDIA_EVENTS=report`) until the paper and MT5 runs finish |
 | E6 Learning | Drift measure, rollback of a promotion, strategy degradation alerts | `core/intelligence.py` | Drift computed on stored forecasts; rollback restores the previous champion | Built and tested; warnings only. The real forecasts do not cover enough separate hours yet for a drift answer |
 | E7 Order book | Only after weeks of real recorded data: imbalance, depth, sweeps | `micro/` | Real data present; features labelled real, not proxy | Waits for data |
-| E8 Dashboard | Research Lab, Portfolio, System Health screens; freshness on every screen | `webui/desk.js`, `api_v2.py` | Every number traced to stored data | Planned |
+| E8 Dashboard | Research Lab, Portfolio, System Health screens; freshness on every screen | `webui/desk.js`, `api_v2.py` | Every number traced to stored data | Built; order-flow screen waits for E7 |
 | E9 Full validation | Regression, history, paper and demo results, security review, release notes | all | After the 1h paper run (30 trades) and MT5 demo run | Waits for runs |
 
 Rules for the running tests: E1 to E3 must not change live trading settings

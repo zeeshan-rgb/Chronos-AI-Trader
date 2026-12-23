@@ -10,8 +10,8 @@ from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import config, data_health, events, feeds, market_hours, news, stories, trader
-from .core import marketdata, portfolio, risk as risk_mod, scanner, sizing, skeptic
+from . import config, data_health, events, feeds, hf_models, market_hours, news, stories, trader
+from .core import health, marketdata, portfolio, research, risk as risk_mod, scanner, sizing, skeptic
 from .core.gateway import Refused
 from .core.instruments import asset_of, fx_to_account, spec_for
 
@@ -411,6 +411,28 @@ def data_health_report():
     """How each price source is doing and what is wrong with each series.
     For information: nothing here changes a trade."""
     return data_health.HEALTH.report()
+
+
+@router.get("/research")
+def research_list():
+    """Saved studies, newest first."""
+    return {"ts": time.time(), "studies": research.catalogue(pipe().store)}
+
+
+@router.get("/research/{eid}")
+def research_one(eid: str):
+    rec = research.details(eid, pipe().store)
+    if not rec:
+        raise HTTPException(404, "unknown study")
+    return rec
+
+
+@router.get("/system")
+def system_health():
+    """Memory, disk, background jobs, crashes and storage of Chronos itself."""
+    now = time.time()
+    return health.report(ENGINE, data_health.HEALTH.report(now=now)["sources"],
+                         news.ENGINE.calendar_state(now), hf_models.status(), now)
 
 
 # ---------------------------------------------------------------- safety

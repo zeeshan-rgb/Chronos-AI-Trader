@@ -5,6 +5,20 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-23
 
+- Evolution Phase E8: new screens Research Lab (saved studies), Portfolio
+  Intelligence (moved out of the Risk Dashboard) and System Health (memory, disk,
+  background jobs, crashes). Every screen says what kind of data it shows and how
+  old it is. `core/health.py`, `GET /api/v2/system`, `GET /api/v2/research`. Low
+  memory rings one alert a day. No trade rule changed.
+- Fix: Chronos crashed three times (02:40, 02:45, 02:53) when the PC ran out of
+  memory. Scoring about 300 headlines at once took 400 MB more and kept 310 MB of
+  it; 16 at a time need about 40 MB. Old prices are now removed from memory after ten
+  minutes (they stayed until Chronos stopped, over 1 MB per market and timeframe), and
+  the maths libraries use 2 threads. `run_tests.py` runs five groups at a time.
+- System Health shows how long the PC slept since Chronos started, and does not take
+  jobs that slept with it for stuck ones.
+- Paper run: from about 02:46 to 02:54 open paper trades were not followed, because
+  a restart loaded unfinished code. Count this gap when judging the run.
 - Evolution Phase E6: `core/decline.py` checks whether council members'
   forecasts or a setup's closed trades are getting worse, once an hour, and rings
   a "learning" alert at most once a week for the same thing. A promotion can be

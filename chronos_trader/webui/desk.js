@@ -148,7 +148,9 @@ function ticket(o) {
 
 /* ---------------- the sections ---------------- */
 const cache = {};          /* orders by id, for approving exactly what was shown */
-let sizeOut = '', picked = '', traceOut = '', issues = null;
+let sizeOut = '', picked = '', traceOut = '', issues = null, lab = '';
+const CHECK = { older_positive: 'older average not above 0', newest_positive: 'newest average not above 0', newest_range_above_zero: 'newest range reaches 0 or less',
+  enough_newest_trades: 'too few new trades', significant_after_holm: 'could be luck', deflated_sharpe_ok: 'could be the luckiest of many' };
 
 const weight = w => w === 'strong' ? tag('strong', 'bad') : w === 'weak' ? tag('weak', 'amber') : tag('note');
 const objections = a => a.length ? h`<ul>${a.map(x => h`<li>${weight(x.weight)} <b>${x.about}</b>: ${x.text}</li>`)}</ul>` : h`<p>It found nothing against this trade.</p>`;
@@ -306,8 +308,8 @@ const S = {
   risk: { name: 'Risk Dashboard', every: 5000,
     top: () => h`<h2>Risk Dashboard</h2><p>These limits are checked by code before every order, and again when it is
       sent. No AI opinion can override a block. Change them in .env.</p>`,
-    load: async () => [await api('risk'), await api('portfolio').catch(() => null)],
-    view: ([d, f]) => h`${d.killed ? h`<div class="note">Trading is halted: ${d.killed}</div>` : ''}
+    load: () => api('risk'),
+    view: d => h`${d.killed ? h`<div class="note">Trading is halted: ${d.killed}</div>` : ''}
       <div class="tiles">${tile('capital used for sizing', '$' + num(d.capital))}${tile('equity', '$' + num(d.equity))}
         ${tile('risk per trade', num(d.risk_per_trade_pct, 1) + '%')}</div>
       ${table(d.usage, [['Limit', u => u.name], ['Used', u => `${num(u.used, u.unit ? 2 : 0)}${u.unit} of ${u.limit}${u.unit}`, 1],
@@ -315,17 +317,52 @@ const S = {
           class="${p >= 100 ? 'bad' : p >= 70 ? 'amber' : ''}" style="width:${p}%"></i></div>`; }],
         ['', u => u.used >= u.limit ? tag('reached', 'bad') : u.used >= 0.7 * u.limit ? tag('close', 'amber') : tag('ok', 'good')]], '')}
       <div class="row">${btn('Reset losing streak', 'streak')}</div>
-      ${!f ? none('The portfolio view needs a restart of Chronos.') : h`${Object.entries(f.accounts).map(([k, a]) => folio(k, a, f.limit))}
-      <h3>Similar-trades check: ${{ report: 'reporting only', block: 'on', off: 'off' }[f.mode]}</h3><p>${f.mode === 'block'
-        ? `A new trade is refused when it is ${pct(f.limit)} or more alike with an open one.` : f.mode === 'report'
-        ? `It blocks nothing. It writes down which trades it would have refused at ${pct(f.limit)} alike or more.`
-        : 'It does not look at new trades.'} ${f.tickets_checked ? `Of the last ${f.tickets_checked} trades checked, it would have refused ${f.would_block}.` : ''}</p>
-      ${table(f.notes, [['When', n => ago(n.ts)], ['Trade', n => h`${side(n.side)} <b>${n.symbol}</b>`], ['Result', n => n.message]], 'No trades checked yet.')}`}
       <h3>Currency lean of open positions</h3>${Object.keys(d.currency_lean).length
         ? list(Object.entries(d.currency_lean).map(([k, v]) => `${k}: ${v > 0 ? 'net bought' : 'net sold'} (${Math.abs(v)})`)) : none('None.')}
       <h3>Waiting after a loss</h3>${Object.keys(d.cooldowns).length
         ? list(Object.entries(d.cooldowns).map(([k, v]) => `${k} until ${at(v)}`)) : none('None.')}
       <h3>Recently blocked</h3>${table(d.blocked, [['When', b => ago(b.ts)], ['Market', b => b.symbol], ['Why', b => b.reason]], 'Nothing blocked.')}` },
+
+  together: { name: 'Portfolio Intelligence', every: 10000,
+    top: () => h`<h2>Portfolio Intelligence</h2><p>Your open trades looked at as one: which are really the same bet, and what
+      a sudden bad move would cost.</p>`,
+    load: () => api('portfolio'),
+    view: f => h`${Object.entries(f.accounts).map(([k, a]) => folio(k, a, f.limit))}
+      <h3>Similar-trades check: ${{ report: 'reporting only', block: 'on', off: 'off' }[f.mode]}</h3><p>${f.mode === 'block'
+        ? `A new trade is refused when it is ${pct(f.limit)} or more alike with an open one.` : f.mode === 'report'
+        ? `It blocks nothing. It writes down which trades it would have refused at ${pct(f.limit)} alike or more.`
+        : 'It does not look at new trades.'} ${f.tickets_checked ? `Of the last ${f.tickets_checked} trades checked, it would have refused ${f.would_block}.` : ''}</p>
+      ${table(f.notes, [['When', n => ago(n.ts)], ['Trade', n => h`${side(n.side)} <b>${n.symbol}</b>`], ['Result', n => n.message]], 'No trades checked yet.')}` },
+
+  research: { name: 'Research Lab', every: 0,
+    top: () => h`<h2>Research Lab</h2><p>Studies replay every setup on old prices, costs included. A setup must pass all six
+      checks before it is worth trusting. Past results do not promise future ones.</p>`,
+    load: async () => { const l = await api('research'), id = lab || (l.studies[0] || {}).id;
+      return [l, id ? await api('research/' + encodeURIComponent(id)) : null]; },
+    view: ([l, d]) => h`<h3>Saved studies</h3>${table(l.studies, [['Study', s => h`<b>${s.name || s.id}</b><div class="meta">${at(s.created)}, code ${s.code_version}</div>`],
+        ['Markets', s => s.markets, 1], ['Trades', s => num(s.trades, 0), 1], ['Result', s => s.verdict],
+        ['Repeat', s => !s.rerun_of ? 'first run' : s.repeat_matches == null ? 'original not here' : s.repeat_matches ? tag('same result', 'good') : tag('different result', 'bad')],
+        ['', s => d && s.id === d.id ? tag('shown below', 'info') : btn('Show', 'study1', s.id)]],
+        'No studies yet. Run one with the command below.')}
+      ${!d ? '' : h`<h3>${d.name || d.id}: ${d.verdict}</h3>
+      ${d.same_rules_now ? '' : h`<div class="note">The setup rules have changed since this study, so today's setups may behave differently.</div>`}
+      <div class="tiles">${Object.entries(d.by_interval).map(([iv, m]) => [tile(`trades on ${iv}`, num(m.trades, 0)), tile('won', pct(m.win_rate, 1)),
+        tile('average result', signed(m.expectancy_r, 3, 'R')), tile('95% range', range(m.expectancy_ci95)), tile('usual cost', m.avg_cost_r == null ? '--' : num(m.avg_cost_r, 3) + 'R'),
+        tile('deepest drop', num(m.max_drawdown_r, 0) + 'R')])}</div>
+      ${d.curve.length > 1 ? h`<h3>All simulated trades added up, in R</h3>${line(d.curve.map(p => p.r), { unit: 'R', label: 'Sum of all simulated trades in R', x: i => new Date(d.curve[i].t * 1000).toLocaleDateString() })}
+        <p class="meta">Many of these trades overlap, so one account could not have taken them all.</p>` : h`<p class="meta">The list of single trades is not on this PC, so there is no chart.</p>`}
+      <h3>Every setup</h3><p>Older is the first ${pct(d.pass_marks.older_share)} of the time, newest is the rest. A real edge should show in both.</p>
+      ${table(d.setups, [['Setup', x => h`<b>${words(x.strategy)}</b> ${x.interval}`], ['Trades', x => num(x.trades, 0), 1], ['Older', x => sign(x.older.expectancy_r, 3, 'R'), 1],
+        ['Newest', x => sign(x.newest.expectancy_r, 3, 'R'), 1], ['95% range, newest', x => range(x.newest_ci95_days), 1],
+        ['Checks passed', x => { const k = Object.values(x.checks); return `${k.filter(Boolean).length} of ${k.length}`; }, 1], ['', x => x.passes ? tag('passed', 'good') : tag('failed', 'bad')],
+        ['Failed on', x => Object.entries(x.checks).filter(c => !c[1]).map(c => CHECK[c[0]] || words(c[0])).join(', ') || '--']], 'No setup made a trade.')}
+      <details><summary>How it was done</summary>${kv({ 'Prices from': `${new Date(d.from * 1000).toLocaleDateString()} to ${new Date(d.to * 1000).toLocaleDateString()}`,
+          'Random seed': d.seed, 'Rules version': d.rules_hash, 'Study id': d.id, 'Took': d.seconds == null ? '--' : num(d.seconds / 60, 0) + ' min' })}${list(d.assumptions)}
+        <p>The markets were chosen today. Markets that failed or were removed in the past are not in the study, which can make results look better than they were.</p></details>
+      <details><summary>Prices used (${d.data.length})</summary>${table(d.data, [['Market', x => h`<b>${x.symbol}</b> ${x.interval}`], ['Source', x => source(x.source)], ['Candles', x => num(x.candles, 0), 1],
+        ['First', x => at(x.start)], ['Last', x => at(x.end)], ['Cost, there and back', x => num(x.costs.round_trip_bp / 100, 2) + '%', 1]], '')}</details>`}
+      <h3>Run a new study</h3><p>A study can take 20 minutes and a lot of memory, so it runs in its own window, not here:</p>
+      <p><code>.venv\\Scripts\\python.exe -m chronos_trader.core.research study --intervals 1h</code></p>` },
 
   size: { name: 'Position Sizing', every: 0,
     top: () => h`<h2>Position Sizing</h2><p>A calculator. It shows the size the engine would use and what the risk
@@ -425,7 +462,7 @@ const S = {
       and can never undo a risk block. One strong reason or three weak ones make it object.</p>`,
     load: () => api('skeptic'),
     view: d => h`${graded('Is the skeptic right?', d.skeptic, { report: 'It is only reporting: it stops nothing.', veto: 'It is on: it stops automatic trades. Your own trades are never stopped.', off: 'It is off.' }[d.mode])}
-      ${graded('Is the similar-trades check right?', d.similar, 'This one looks for trades that repeat an open one. See the Risk Dashboard.')}
+      ${graded('Is the similar-trades check right?', d.similar, 'This one looks for trades that repeat an open one. See Portfolio Intelligence.')}
       <h3>Latest trades it looked at</h3>${d.recent.length ? d.recent.map(n => h`<div class="card">${side(n.side)} <b>${n.symbol}</b>
         ${n.refuses ? tag('objects', 'amber') : tag('no objection', 'good')} <span class="meta">${n.source === 'auto' ? 'automatic' : 'yours'}, ${ago(n.ts)}</span>
         ${objections(n.objections)}${btn('History', 'trace', n.trace_id)}</div>`) : none('It has not looked at any trades yet.')}` },
@@ -497,7 +534,50 @@ const S = {
         ['Entry', t => fmt(t.entry_price), 1], ['Exit', t => fmt(t.exit_price), 1], ['Result', t => sign(t.pnl), 1],
         ['R', t => t.r_multiple == null ? '--' : signed(t.r_multiple), 1], ['Costs', t => t.costs == null ? '--' : num(t.costs), 1],
         ['Why it closed', t => h`${t.close_reason}<div class="meta">${t.close_explanation}</div>`], ['By', t => t.placed_by]], 'No closed trades yet.')}` },
+
+  system: { name: 'System Health', every: 10000,
+    top: () => h`<h2>System Health</h2><p>Is Chronos itself working? Paper trades are only watched while Chronos runs and the PC is awake.</p>`,
+    load: () => api('system'),
+    view: d => { const S1 = { ok: 'good', warn: 'amber', bad: 'bad' }, gb = b => b == null ? '--' : b >= 2 ** 30 ? num(b / 2 ** 30, 1) + ' GB' : num(b / 2 ** 20, 0) + ' MB', m = d.memory;
+      const n = d.checks.filter(c => c.state === 'bad' || c.state === 'warn').length;
+      return h`<div class="tiles">${tile('things to look at', n)}${tile('running since', ago(d.started))}${tile('memory Chronos uses', m ? gb(m.chronos) : 'not measured')}
+        ${tile('memory left on the PC', m ? gb(m.left) : 'not measured')}${tile('history file', gb(d.database))}</div>
+      ${table(d.checks, [['Check', c => h`<b>${c.name}</b>`], ['', c => tag({ ok: 'ok', warn: 'look at this', bad: 'problem' }[c.state] || 'unknown', S1[c.state])], ['Details', c => c.text]], '')}
+      <h3>Memory Chronos uses, in MB</h3>${d.memory_curve.length > 1 ? h`${line(d.memory_curve.map(p => p.mb), { unit: ' MB', label: 'Memory used by Chronos in MB', x: i => at(d.memory_curve[i].t) })}
+        <p class="meta">Measured once a minute since Chronos started, for the last 24 hours.</p>` : none('The chart appears after two minutes.')}
+      <h3>Background jobs</h3>${table(d.jobs, [['Job', j => j.what], ['Last seen', j => ago(j.last)], ['Rounds', j => num(j.times, 0), 1], ['Errors', j => num(j.errors, 0), 1],
+        ['Last error', j => j.last_error ? h`${j.last_error}<div class="meta">${ago(j.last_error_at)}</div>` : '--'], ['', j => tag(j.state, { ok: 'good', stuck: 'bad' }[j.state] || 'amber')]], '')}
+      <h3>Models on this PC</h3>${list(Object.entries(d.models).map(([k, v]) => `${k}: ${v}`))}
+      <h3>Starts and crashes</h3>${table(d.log, [['When', x => at(x.ts)], ['', x => tag(x.kind, { started: 'info', crash: 'bad', error: 'amber' }[x.kind])], ['What', x => x.text]],
+        'Nothing is written down yet.')}<p class="meta">Details are in data_store/crash.log.</p>`; } },
 };
+
+/* what each screen shows, and the time of its newest data (not of the page) */
+const newest = a => Math.max(0, ...a.filter(Boolean)) || null;
+const KIND = { live: ['live', 'good'], paper: ['pretend money', 'info'], saved: ['saved records', ''], estimate: ['estimate', 'amber'], simulated: ['simulated', 'amber'] };
+const ABOUT = {
+  scanner: [['live'], ([o, m]) => newest((m.market || []).filter(x => !x.unselected && x.market_open).map(x => x.ts))],
+  candidates: [['live', 'estimate'], d => newest(d.candidates.map(c => c.detected_at))],
+  entry: [['live'], d => newest(d.candidates.map(c => c.detected_at))],
+  exit: [['live', 'paper']], time: [['simulated']], risk: [['live', 'paper'], d => d.ts],
+  together: [['live', 'estimate'], d => d.ts], research: [['simulated'], ([l]) => newest(l.studies.map(s => s.created))],
+  size: [['estimate']], approval: [['live']], execution: [['saved'], ([d]) => newest(d.orders.map(o => o.updated))],
+  alerts: [['saved'], d => newest(d.alerts.map(a => a.ts))], strategies: [['paper', 'saved'], d => newest(d.curve.map(p => p.t))],
+  council: [['saved', 'estimate']], skeptic: [['saved'], d => newest(d.recent.map(n => n.ts))],
+  news: [['live', 'estimate'], d => newest(d.sources.map(s => s.last_ok))], data: [['live'], d => newest(d.series.map(s => s.checked))],
+  portfolio: [['paper'], ([d]) => newest(d.curve.map(p => p.t))], journal: [['paper', 'saved'], d => newest(d.journal.map(t => +t.closed_at || 0))],
+  system: [['live'], d => d.ts],
+};
+let loaded = 0, dataAt = null, failed = false;
+function fresh() {
+  const el = $('d-fresh');
+  if (!el || !cur) return;
+  const [kinds, when] = ABOUT[cur], late = S[cur].every && loaded && Date.now() / 1000 - loaded > Math.max(30, 4 * S[cur].every / 1000);
+  const html = put(h`${kinds.map(k => tag(...KIND[k]))} ${when && loaded ? `Newest data: ${dataAt ? ago(dataAt) : 'none yet'}. ` : ''}${loaded ? `Screen updated ${ago(loaded)}.` : ''}
+    ${late || failed ? tag('not updating', 'bad') : ''}`);
+  if (el._html !== html) el.innerHTML = el._html = html;
+}
+setInterval(fresh, 1000);
 
 /* ---------------- actions ---------------- */
 const val = id => $(id).value, opt = id => val(id) === '' ? undefined : +val(id);
@@ -526,6 +606,7 @@ const A = {
       ['What happened', e => e.message]], 'No events.')}${btn('Hide', 'untrace')}</div>`; draw();
     $('d-trace').scrollIntoView({ block: 'nearest' }); },
   untrace: () => { traceOut = ''; },
+  study1: id => { lab = id; },
   study: async () => { await api('study', { symbol: val('t-s'), interval: val('t-i'), bars: opt('t-b'), runs: opt('t-n'), seed: opt('t-seed'),
     risk_pct: opt('t-r'), miss_rate: (opt('t-miss') || 0) / 100, extra_cost_r: opt('t-x') || 0 }); toast('Study started'); },
   simulate: async () => { if (!val('t-c')) throw new Error('there is no active setup to simulate');
@@ -577,6 +658,7 @@ function show(id) {
   if (!cur) { window.dispatchEvent(new Event('resize')); return; }
   $('d-top').innerHTML = put(S[cur].top());
   $('d-main').innerHTML = put(none('Loading…'));
+  loaded = 0; dataAt = null; failed = false; fresh();
   draw();
   if (S[cur].every) timer = setInterval(() => { if (!document.hidden) draw(); }, S[cur].every);
 }
@@ -584,8 +666,10 @@ async function draw() {
   const id = cur, me = ++turn;
   let out;
   try { const d = await S[id].load(); if (me !== turn || id !== cur) return;
-    Object.keys(charts).forEach(k => delete charts[k]); out = S[id].view(d); }
-  catch (e) { if (me !== turn || id !== cur) return; out = h`<div class="note">Could not load this section: ${e.message}</div>`; }
+    Object.keys(charts).forEach(k => delete charts[k]); out = S[id].view(d);
+    loaded = Date.now() / 1000; failed = false; dataAt = ABOUT[id][1] ? ABOUT[id][1](d) : null; }
+  catch (e) { if (me !== turn || id !== cur) return; failed = true; out = h`<div class="note">Could not load this section: ${e.message}</div>`; }
+  fresh();
   const box = $('d-main'), html = put(out);
   if (box._html !== html || !box.childElementCount) {      /* keep opened details and hover alive */
     const open = [...box.querySelectorAll('details')].map(x => x.open);

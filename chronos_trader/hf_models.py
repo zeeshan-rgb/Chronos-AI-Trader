@@ -90,6 +90,9 @@ def _load_finbert():
         return _finbert
 
 
+FINBERT_BATCH = 16
+
+
 def finbert_available():
     return bool(_load_finbert())
 
@@ -106,12 +109,16 @@ def finbert_sentiment(texts):
     tok, mdl = fb
     try:
         import torch
+        texts, out = list(texts), []
         with torch.no_grad():
-            enc = tok(list(texts), return_tensors="pt", padding=True,
-                      truncation=True, max_length=64)
-            probs = torch.softmax(mdl(**enc).logits, dim=-1)
-        # ProsusAI/finbert label order: positive, negative, neutral
-        out = (probs[:, 0] - probs[:, 1]).tolist()
+            # a few at a time: 300 headlines at once took 400 MB more and kept
+            # 310 MB of it, which crashed Chronos when the PC was short of memory
+            for i in range(0, len(texts), FINBERT_BATCH):
+                enc = tok(texts[i:i + FINBERT_BATCH], return_tensors="pt", padding=True,
+                          truncation=True, max_length=64)
+                probs = torch.softmax(mdl(**enc).logits, dim=-1)
+                # ProsusAI/finbert label order: positive, negative, neutral
+                out += (probs[:, 0] - probs[:, 1]).tolist()
         return [max(-1.0, min(1.0, s)) for s in out]
     except Exception as e:
         STATUS["finbert"] = f"error ({str(e)[:60]})"

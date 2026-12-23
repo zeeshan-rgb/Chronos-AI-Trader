@@ -21,6 +21,11 @@ import time
 import traceback
 import webbrowser
 
+# Maths libraries reserve memory for every processor core. Two threads are plenty
+# for the small tables here and save several hundred MB per program.
+for _k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_k, "2")
+
 RESTART_WAIT = 10                 # seconds before a crashed Chronos starts again
 MAX_CRASHES, CRASH_WINDOW = 5, 30 * 60
 _log_file = None                  # kept open: faulthandler writes to it while crashing

@@ -83,7 +83,8 @@ money. It is a learning tool. It does not promise a profit.</p>
 
 <h2 id="tabs">Every screen, explained</h2>
 <p>Pick the screen you are looking at. You do not need to read them all.</p>
-<nav aria-label="Screens"><a href="#terminal">Terminal</a><a href="#scanner">Market Scanner</a><a href="#candidates">Trade Candidates</a><a href="#entry">Entry Monitor</a><a href="#exit">Exit Planner</a><a href="#time">Time Machine</a><a href="#risk">Risk Dashboard</a><a href="#size">Position Sizing</a><a href="#approval">Order Approval</a><a href="#history">History</a><a href="#execution">Execution Monitor</a><a href="#alerts">Intelligent Alerts</a><a href="#strategies">Strategy Analytics</a><a href="#council">AI Council Intelligence</a><a href="#skeptic">Skeptic</a><a href="#news">News &amp; Events</a><a href="#data">Data Health</a><a href="#portfolio">Portfolio Performance</a><a href="#journal">Trade Journal</a></nav>
+<nav aria-label="Screens"><a href="#terminal">Terminal</a><a href="#scanner">Market Scanner</a><a href="#candidates">Trade Candidates</a><a href="#entry">Entry Monitor</a><a href="#exit">Exit Planner</a><a href="#time">Time Machine</a><a href="#risk">Risk Dashboard</a><a href="#together">Portfolio Intelligence</a><a href="#research">Research Lab</a><a href="#size">Position Sizing</a><a href="#approval">Order Approval</a><a href="#history">History</a><a href="#execution">Execution Monitor</a><a href="#alerts">Intelligent Alerts</a><a href="#strategies">Strategy Analytics</a><a href="#council">AI Council Intelligence</a><a href="#skeptic">Skeptic</a><a href="#news">News &amp; Events</a><a href="#data">Data Health</a><a href="#portfolio">Portfolio Performance</a><a href="#journal">Trade Journal</a><a href="#system">System Health</a></nav>
+<p>Every screen has a line under its title. It says what you are looking at (<b>live</b>, <b>pretend money</b>, <b>saved records</b>, <b>estimate</b> or <b>simulated</b>) and how old the newest data is. <b>Not updating</b> means the numbers may be old: check that Chronos is still running.</p>
 <p><b>Halt trading</b>, at the top right, is the emergency brake. It stops new trades. Open trades keep their stops and targets.</p>
 <h3 id="terminal">Terminal: the main screen</h3>
 <p>Charts are at the top. Below them are three columns.</p>
@@ -204,6 +205,14 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>Losses in a row, 1 of 5</td><td>After 5 losses in a row, Chronos rests until you reset it.</td></tr>
 <tr><td>ok / close / reached</td><td>Fine, nearly full, or full. Here "close" means "near the limit".</td></tr>
 <tr><td>Reset losing streak</td><td>Sets losses in a row back to 0. Use it only after looking at why it lost.</td></tr>
+<tr><td>Currency lean</td><td>Whether your forex trades all bet on the same currency. "AUD: net sold (1)" means one trade gains if the Australian dollar falls.</td></tr>
+<tr><td>Waiting after a loss</td><td>Markets on a 45-minute break after a losing trade.</td></tr>
+</table></div>
+
+<h3 id="together">Portfolio Intelligence: your trades as one</h3>
+<p>Five trades can really be one big bet. This screen shows which open trades move alike and what a sudden bad day would cost. The numbers are estimates from past prices.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
 <tr><td>Trades as one portfolio</td><td>All your open trades looked at together, for the paper account and the MT5 demo.</td></tr>
 <tr><td>Pairs that are really one bet</td><td>Pairs of open trades that have moved 70% alike or more over the last year. If one loses, the other probably loses too.</td></tr>
 <tr><td>If every stop is hit</td><td>What you would lose if all stops closed at exactly their price.</td></tr>
@@ -211,10 +220,16 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>Stress test</td><td>What a sudden big move would cost, such as oil rising 15%. Stops are ignored because prices can jump over them. These are examples, not predictions.</td></tr>
 <tr><td>Alike</td><td>100% means two trades win and lose together. Around 0% means they have nothing to do with each other. Below 0% means one tends to win when the other loses.</td></tr>
 <tr><td>Similar-trades check</td><td>"Reporting only" means it blocks nothing. It writes down which new trades it would have refused for being too alike with an open one.</td></tr>
-<tr><td>Currency lean</td><td>Whether your forex trades all bet on the same currency. "AUD: net sold (1)" means one trade gains if the Australian dollar falls.</td></tr>
-<tr><td>Waiting after a loss</td><td>Markets on a 45-minute break after a losing trade.</td></tr>
 </table></div>
-
+<h3 id="research">Research Lab: what the past says</h3>
+<p>A study replays every setup on old prices. Click <b>Show</b> to open one.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Average result</td><td>Profit or loss per trade, compared with the amount risked. -0.07R means losing 7 cents for each dollar risked.</td></tr>
+<tr><td>Older, newest</td><td>The study is cut in two parts in time. A setup worth trusting makes money in both.</td></tr>
+<tr><td>Checks passed</td><td>Six tests against luck. All six are needed.</td></tr>
+<tr><td>Same result</td><td>The study was run twice and gave exactly the same numbers, so it can be trusted to repeat.</td></tr>
+</table></div>
 <h3 id="size">Position Sizing: the calculator</h3>
 <p>It answers "how much should I buy?" It never places a trade.</p>
 <div class="wrap"><table>
@@ -408,6 +423,17 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>By</td><td>Auto means Chronos, manual means you.</td></tr>
 </table></div>
 <div class="box"><b>Example.</b> SELL LTCUSDT went in at 41.6075 and out at 41.7825. The price rose, which is bad for a SELL, so it lost 8 cents. By leaving early it lost 0.63R instead of the full 1R.</div>
+<h3 id="system">System Health: is Chronos working?</h3>
+<p>Look here first when something seems wrong.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Look at this, problem</td><td>Something needs you. The worst is at the top.</td></tr>
+<tr><td>Memory left on the PC</td><td>When this reaches zero, programs crash, Chronos too. Close programs you do not need and free space on drive C.</td></tr>
+<tr><td>PC awake since Chronos started</td><td>Shows how long the PC slept. While it sleeps, nobody watches your paper stops, so a loss can be bigger than planned.</td></tr>
+<tr><td>Background jobs</td><td>The parts of Chronos that work on their own. "Stuck" means one has gone quiet for too long: restart Chronos.</td></tr>
+<tr><td>Starts and crashes</td><td>When Chronos started or stopped by accident. After any start, auto-trade is off until you tick it.</td></tr>
+<tr><td>History</td><td>"Unchanged" means nobody edited the record of what happened.</td></tr>
+</table></div>
 <h3 id="setups">The 13 setups</h3>
 <p>A setup is a picture on the chart that sometimes comes before a move. None of them works every time.</p>
 <div class="wrap"><table>

@@ -106,6 +106,16 @@ class Sources(unittest.TestCase):
     def by_name(self):
         return {s["source"]: s for s in data_health.HEALTH.report()["sources"]}
 
+    def test_old_prices_do_not_pile_up_in_memory(self):
+        clock = [1000.0]
+        with mock.patch.object(feeds.time, "time", lambda: clock[0]):
+            for k in range(50):
+                feeds._remember(f"hist:M{k}:1h:3000", [{"c": k}], "binance")
+                clock[0] += 60
+            self.assertEqual(len(feeds._cache), 10)              # the last ten minutes
+            self.assertIn("hist:M49:1h:3000", feeds._cache)
+            self.assertNotIn("hist:M0:1h:3000", feeds._cache)
+
     def test_the_order_of_sources(self):
         names = lambda s, iv="1h": [p.name for p in feeds.chain(asset_of(s), iv)]
         self.assertEqual(names("BTCUSDT")[:5],

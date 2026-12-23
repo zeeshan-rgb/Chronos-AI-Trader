@@ -46,6 +46,7 @@ body.desk #gridwrap,body.desk #lower{display:none}
 .dk details{font-size:11px;color:var(--dim2);margin-top:6px}
 .dk summary{cursor:pointer}
 .dk ul{margin:4px 0 4px 18px}
+#d-fresh .tag{margin-right:5px}
 .chart{position:relative;max-width:860px}
 .chart svg{display:block;width:100%;height:auto}
 .chart .tip{position:absolute;top:4px;background:#0b1424;border:1px solid var(--border2);

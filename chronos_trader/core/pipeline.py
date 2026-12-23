@@ -9,7 +9,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from .. import config, council, market_hours, news
-from . import decline, entry, marketdata, scanner, skeptic, timemachine as tm
+from . import decline, entry, health, marketdata, scanner, skeptic, timemachine as tm
 from .alerts import Alerts
 from .contracts import TradeCandidate, TradePerformance, new_id
 from .gateway import AUTO, Gateway, Refused, news_block
@@ -52,10 +52,13 @@ class Pipeline:
 
     def _loop(self, fn, every):
         while self.engine.running:
+            error = None
             try:
                 fn()
             except Exception as e:
-                self.engine.log(f"{fn.__name__} error: {type(e).__name__}: {e}")
+                error = f"{type(e).__name__}: {e}"
+                self.engine.log(f"{fn.__name__} error: {error}")
+            health.BEATS.beat(fn.__name__, error)
             time.sleep(every)
 
     # ---------------------------------------------------------- candidates
@@ -392,6 +395,7 @@ class Pipeline:
 
     # ------------------------------------------------------------ learning
     def learn(self):
+        health.look(self.alerts)
         for x in self.intelligence.resolve():
             ok = "right" if x["up"] == x["said_up"] else "wrong"
             self.engine.live_lessons += 1

@@ -28,6 +28,7 @@ TIMEOUT = 6
 _cache = {}          # symbol -> (ts, candles, source)
 _cache_lock = threading.Lock()
 from . import config as _cfg
+HISTORY_TTL = 600                    # seconds a long history is used again
 CACHE_TTL = _cfg.PERF["cache_ttl"]   # perf-mode dependent feed cache
 
 # --------------------------------------------------------------------------- #
@@ -339,14 +340,22 @@ def get_candles(asset, interval="5m", limit=200):
             candles = _ask(p, asset, interval, limit)
         except Exception:
             continue
-        with _cache_lock:
-            _cache[key] = (time.time(), candles, p.name)
+        _remember(key, candles, p.name)
         return [dict(c) for c in candles], p.name
 
     candles = _simulated(sym, limit, interval)
-    with _cache_lock:
-        _cache[key] = (time.time(), candles, "SIMULATED")
+    _remember(key, candles, "SIMULATED")
     return [dict(c) for c in candles], "SIMULATED"
+
+
+def _remember(key, candles, source):
+    """Keep an answer for a while. Old ones are dropped here: a long history is
+    over 1 MB, and there is one per market and timeframe."""
+    now = time.time()
+    with _cache_lock:
+        for k in [k for k, v in _cache.items() if now - v[0] >= HISTORY_TTL]:
+            del _cache[k]
+        _cache[key] = (now, candles, source)
 
 
 def get_history(asset, interval="5m", bars=3000):
@@ -359,7 +368,7 @@ def get_history(asset, interval="5m", bars=3000):
     key = f"hist:{asset['symbol']}:{interval}:{bars}"
     with _cache_lock:
         hit = _cache.get(key)
-        if hit and time.time() - hit[0] < 600:
+        if hit and time.time() - hit[0] < HISTORY_TTL:
             return [dict(c) for c in hit[1]], hit[2]
     out, src = [], "none"
     if asset["type"] == "crypto":
@@ -385,8 +394,7 @@ def get_history(asset, interval="5m", bars=3000):
         if src == "SIMULATED":
             return [], "no real history available"
     out = out[-bars:]
-    with _cache_lock:
-        _cache[key] = (time.time(), out, src)
+    _remember(key, out, src)
     return [dict(c) for c in out], src
 
 

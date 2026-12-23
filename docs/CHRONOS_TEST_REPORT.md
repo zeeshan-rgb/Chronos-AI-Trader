@@ -168,3 +168,25 @@ a pretend promotion.
 
 Not tested: a real promotion or rollback, and whether the warnings come early
 enough to be useful.
+
+## Evolution Phase E8 (2026-12-23)
+
+`python run_tests.py`: **307 tests in 14 groups, all pass in one run**, five groups
+at a time. New group `test_health` (21): memory, disk and source levels, unmeasured
+values shown as unknown, stuck jobs, PC sleep not taken for a stuck job, crash log
+without private details, one low-memory alert a day, study list and repeats, study
+files outside the data folder are not read, news scoring in small groups, the new
+routes need a login, every screen says what it shows and is in the guide.
+
+Checked: the three new screens on the live app, no browser errors. News scores with
+the real FinBERT model differ by at most 0.000001 between groups of 16 and of 48.
+Bolt forecasts (175) and TLS setup (120 rounds) did not make memory grow.
+
+Memory: each job was repeated by itself. Council (709 rounds), price loading,
+simulations, database checks, 142 Yahoo requests and news reading all stayed flat.
+FinBERT with 300 headlines at once rose by 400 MB and kept 310 MB; with 16 at a time
+it rose by about 40 MB and gave it back. The live app, still without the price
+cache fix, went from 1,249 to 1,491 MB in its first awake hour, then to 1,533 MB in
+the next half hour. Not shown yet: that this explains all of the earlier 3.4 GB, and
+that memory stays level over a full day awake with the cache fix. The price cache
+explains only about 35 of those 284 MB (28 markets); the rest is not explained.
