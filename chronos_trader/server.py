@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import api_v2, config, council, news, trader, feeds, vault
+from . import api_v2, config, council, india, news, trader, feeds, vault
 from .core import security
 from .core.gateway import Refused
 from .core.instruments import asset_of
@@ -183,7 +183,7 @@ def api_candles(symbol: str, interval: str = "5m", limit: int = 300):
 @app.get("/api/watchlist")
 def api_watchlist():
     return {"assets": [{"symbol": a["symbol"], "name": a["name"],
-                        "type": a["type"]} for a in config.WATCHLIST],
+                        "type": a["type"], "india": india.is_indian(a)} for a in config.WATCHLIST],
             "intervals": feeds.VALID_INTERVALS}
 
 

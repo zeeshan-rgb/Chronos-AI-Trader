@@ -116,6 +116,28 @@ function nseView(s) {
     ${a ? h`<h3>Splits, bonuses and dividends, last 12 months</h3>${table(a.values.actions, [['Date', x => x.date], ['Kind', x => words(x.kind).toLowerCase()], ['What', x => x.what]], 'None.')}` : ''}</div>`;
 }
 
+/* ---------------- India and international, in the same screens ---------------- */
+let region = localStorage.getItem('region') || '';
+const REGION = { '': 'All markets', in: 'India', out: 'International' };
+const inRegion = symbol => !region || !!(WATCH.find(a => a.symbol === symbol) || {}).india === (region === 'in');
+const regions = () => h`<div class="row" role="group" aria-label="Which markets">${Object.entries(REGION).map(([k, t]) =>
+  h`<button data-act="region" data-arg="${k}" class="${k === region ? 'primary' : ''}" aria-pressed="${k === region}">${t}</button>`)}</div>`;
+const nothing = t => region ? `${t} for ${REGION[region]}. Choose All markets to see the rest.` : `${t}.`;
+const FITS = { with: ['Indian market agrees', 'good'], against: ['Indian market is against it', 'amber'],
+  mixed: ['Indian market is mixed', ''], unknown: ['Indian market unknown', ''] };
+const indiaTag = i => i && i.verdict ? tag(...FITS[i.verdict]) : '';
+const indiaNote = i => i && i.verdict ? h`<div class="card">${indiaTag(i)} ${list(i.notes)}
+  <p class="meta">Yahoo's daily prices${i.day ? ` of ${i.day}` : ''}, which can be late. For your information: Chronos does not block or choose a trade because of this.</p></div>` : '';
+function indiaMarket(m) {
+  if (!m) return h`<p class="meta">Prices of the Indian indexes are not here yet.</p>`;
+  const way = x => ({ 1: 'rising', 0: 'no clear direction', '-1': 'falling' })[x];
+  return h`<div class="tiles">${tile('NIFTY 50', num(m.nifty.last))}${tile('on the day', sign(m.nifty.pct, 2, '%'))}${tile('direction, 20 days', way(m.nifty.trend))}
+    ${m.vix ? tile(`India VIX, ${m.vix.mood}`, num(m.vix.last)) : ''}</div>
+    <details><summary>Indian sectors</summary>${table(m.sectors, [['Sector', s => s.name], ['On the day', s => sign(s.pct, 2, '%'), 1],
+      ['20 trading days', s => sign(s.month_pct, 1, '%'), 1], ['Direction', s => way(s.trend)]], 'No sector prices.')}</details>
+    <p class="meta">Yahoo's daily prices of ${m.nifty.day}, which can be late.</p>`;
+}
+
 /* ---------------- shared views ---------------- */
 const symbols = () => WATCH.map(a => h`<option>${a.symbol}</option>`);
 const plan = c => h`${fmt(c.entry)} / <span class="down">${fmt(c.stop)}</span> /
@@ -159,6 +181,7 @@ function ticket(o) {
     <details><summary>Risk check: ${o.risk.verdict} (${o.risk.rules.filter(r => r.ok).length} of ${o.risk.rules.length} rules)</summary>
       ${list(o.risk.rules.map(r => `${r.ok ? '✔' : '✖'} ${r.rule}: ${r.detail ?? ''}`))}</details>
     ${doubts(o)}
+    ${open ? indiaNote(o.india) : ''}
     ${o.fingerprint ? h`<div class="meta">Fingerprint ${o.fingerprint.slice(0, 12)}. Any change to the order cancels this approval.</div>` : ''}
     <div class="row">${open ? [btn('✔ Approve this order', 'approve', o.id, 'primary'), btn('Decline', 'decline', o.id, 'danger')] : ''}
       ${btn('History', 'trace', o.trace_id)}</div></div>`;
@@ -215,12 +238,12 @@ const S = {
     load: async () => [await api('overview'), await (await fetch('/api/market')).json(), await api('candidates')],
     view: ([o, m, c]) => { const n = {}; c.candidates.filter(x => ['potential', 'confirmed'].includes(x.status))
         .forEach(x => { n[x.symbol] = (n[x.symbol] || 0) + 1; });
-      return h`<div class="tiles">${tile('last scan', o.scan.running ? 'running' : ago(o.scan.ts))}
+      return h`${regions()}${region === 'in' ? indiaMarket(c.india) : ''}<div class="tiles">${tile('last scan', o.scan.running ? 'running' : ago(o.scan.ts))}
         ${tile('markets checked', o.scan.checked)}${tile('new setups', o.scan.found)}
         ${tile('waiting', o.candidates.potential)}${tile('confirmed', o.candidates.confirmed)}</div>
       ${Object.keys(o.scan.skipped || {}).length ? h`<details><summary>Skipped markets
         (${Object.values(o.scan.skipped).reduce((x, y) => x + y, 0)})</summary>${list(Object.entries(o.scan.skipped).map(([k, v]) => `${k}: ${v}`))}</details>` : ''}
-      ${table((m.market || []).filter(x => !x.unselected), [['Market', x => h`<b>${x.symbol}</b> <span class="meta">${x.type}</span>`],
+      ${table((m.market || []).filter(x => !x.unselected && inRegion(x.symbol)), [['Market', x => h`<b>${x.symbol}</b> <span class="meta">${x.type}</span>`],
         ['Price', x => fmt(x.price), 1], ['Change, 60 candles', x => sign(x.change_pct, 2, '%'), 1],
         ['Source', x => source(x.source)], ['Updated', x => ago(x.ts)],
         ['Market', x => x.market_open == null ? '--' : x.market_open ? tag('open', 'good') : tag('closed')],
@@ -231,24 +254,25 @@ const S = {
     top: () => h`<h2>Trade Candidates</h2><p>The setup score ranks setups against each other. It is not the
       chance of winning. Only confirmed setups can become an order.</p>`,
     load: () => api('candidates'),
-    view: d => table(d.candidates, [['Market', c => h`${side(c.direction)} <b>${c.symbol}</b> <span class="meta">${c.interval}</span>`],
+    view: d => h`${regions()}${table(d.candidates.filter(c => inRegion(c.symbol)), [['Market', c => h`${side(c.direction)} <b>${c.symbol}</b> <span class="meta">${c.interval}</span> ${indiaTag(c.india)}`],
       ['Setup', c => h`${words(c.strategy)}<div class="meta">${(c.reasons || []).slice(0, 2).join('; ')}</div>`],
       ['Score', c => num(c.setup_score, 0), 1], ['Entry / stop / target', plan], ['State', c => state(c.status)],
       ['Source', c => source(c.data_source)], ['Found', c => ago(c.detected_at)],
       ['', c => c.status === 'confirmed' ? btn('Prepare order', 'ticket', c.id, 'primary') : btn('History', 'trace', c.trace_id)]],
-      'No setups found yet.') },
+      nothing('No setups found yet'))}` },
 
   entry: { name: 'Entry Monitor', every: 5000,
     top: () => h`<h2>Entry Monitor</h2><p>A setup is confirmed when the next completed candle holds the level and
       no check fails. It expires after four candles.</p>`,
     load: () => api('candidates'),
-    view: d => { const a = d.candidates.filter(c => ['potential', 'confirmed'].includes(c.status));
-      return a.length ? a.map(c => h`<div class="card">${side(c.direction)} <b>${c.symbol}</b> ${words(c.strategy)}
+    view: d => { const a = d.candidates.filter(c => ['potential', 'confirmed'].includes(c.status) && inRegion(c.symbol));
+      return h`${regions()}${a.length ? a.map(c => h`<div class="card">${side(c.direction)} <b>${c.symbol}</b> ${words(c.strategy)}
         ${state(c.status)} <span class="meta">price ${fmt(c.price_now)}, level ${fmt(c.level)}, expires ${at(c.expires_at)}</span>
         <p>${c.entry_state ? c.entry_state.reason : 'waiting for the next check'}</p>
         ${c.entry_state ? list(c.entry_state.checks.map(k => `${k.ok == null ? '–' : k.ok ? '✔' : '✖'} ${k.check}: ${k.detail}`)) : ''}
+        ${indiaNote(c.india)}
         ${c.status === 'confirmed' ? btn('Prepare order', 'ticket', c.id, 'primary') : ''}</div>`)
-        : none('No active setups.'); } },
+        : none(nothing('No active setups'))}`; } },
 
   exit: { name: 'Exit Planner', every: 5000,
     top: () => h`<h2>Exit Planner</h2><p>Leave the fields empty to use the setup's own plan. Preparing an order
@@ -263,11 +287,12 @@ const S = {
         <option value="mt5">MT5 demo</option></select></label>
       ${btn('Prepare order', 'exitplan', '', 'primary')}</div>`,
     load: async () => [await api('candidates'), await (await fetch('/api/status')).json()],
-    view: ([d, s]) => { const el = $('x-c'), ok = d.candidates.filter(c => c.status === 'confirmed');
+    view: ([d, s]) => { const el = $('x-c'), ok = d.candidates.filter(c => c.status === 'confirmed' && inRegion(c.symbol));
       if (el && document.activeElement !== el) { const was = el.value;
         el.innerHTML = put(ok.length ? ok.map(c => h`<option value="${c.id}">${c.symbol} ${c.direction} ${words(c.strategy)}</option>`)
           : h`<option value="">none confirmed</option>`); if (ok.some(c => c.id === was)) el.value = was; }
-      return h`<h3>Open paper positions and their exits</h3>${table(s.open_positions, [
+      const now = el && ok.find(c => c.id === el.value);
+      return h`${regions()}${now ? indiaNote(now.india) : ''}<h3>Open paper positions and their exits</h3>${table(s.open_positions, [
         ['Position', p => h`${side(p.side)} <b>${p.symbol}</b>`], ['Entry', p => fmt(p.entry), 1],
         ['Stop now', p => fmt(p.sl), 1], ['Target', p => fmt(p.tp), 1], ['Left', p => fmt(p.qty), 1],
         ['Profit', p => sign(p.pnl), 1], ['Stop at entry', p => p.be_moved ? 'yes' : 'no'],
@@ -675,6 +700,7 @@ const A = {
   nsestock: async s => { const q = s || val('i-s').trim(); if (!q) throw new Error('type an NSE symbol first');
     nseStock = await api('india/stock/' + encodeURIComponent(q)); await draw(); const el = $('i-stock'); if (el) el.scrollIntoView({ block: 'nearest' }); },
   nsehide: () => { nseStock = null; },
+  region: r => { region = r; localStorage.setItem('region', r); },
   study1: id => { lab = id; },
   study: async () => { await api('study', { symbol: val('t-s'), interval: val('t-i'), bars: opt('t-b'), runs: opt('t-n'), seed: opt('t-seed'),
     risk_pct: opt('t-r'), miss_rate: (opt('t-miss') || 0) / 100, extra_cost_r: opt('t-x') || 0 }); toast('Study started'); },
@@ -711,6 +737,8 @@ document.addEventListener('click', async e => {
   b.disabled = false;
   if (cur) draw();
 });
+
+document.addEventListener('change', e => { if (e.target.id === 'x-c' && cur) draw(); });
 
 /* ---------------- tabs ---------------- */
 let cur = '', timer = null, turn = 0;

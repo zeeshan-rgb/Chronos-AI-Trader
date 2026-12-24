@@ -5,6 +5,14 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-24
 
+- N4: India beside the international markets, in the same screens. Market Scanner, Trade
+  Candidates, Entry Monitor and Exit Planner have All markets / India / International
+  buttons. Setups on Indian shares show whether NIFTY 50 and their sector agree, with India
+  VIX, from Yahoo's daily prices. Information only; it is saved with each new setup so it
+  can be checked against results later (`CHRONOS_INDIA.md`).
+- **A change in the paper run:** 12 more NSE shares, and Tata Motors as TMPV and TMCV, because
+  its old symbol has no prices since the company split. 97 markets instead of 84.
+
 - E7, recording: the order book recorder works for the first time. Its web address was
   wrong, so Binance refused every connection; the futures address had moved; and missed
   updates went unnoticed. It now joins updates by their numbers, starts again after a

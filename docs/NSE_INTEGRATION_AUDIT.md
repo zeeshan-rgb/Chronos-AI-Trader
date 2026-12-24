@@ -61,7 +61,7 @@
 | **N1** (done) | NSE client, checks, labels, separation test | new `nse.py`, `tests/test_nse.py`; `config.py`, `README.md` |
 | **N2** (done) | Indian Markets screen | `api_v2.py`, `webui/index.html`, `webui/desk.js`, `webui/desk.css` |
 | **N3** (done) | NSE holiday list | `market_hours.py`, tests |
-| **N4** | After the paper run: Tata Motors symbol; Indian market context for the council from Yahoo, report only first | `config.py`, `council.py`, `core/scanner.py` |
+| **N4** | Report and symbols built 2026-12-24 at the user's request, council left out (`CHRONOS_INDIA.md`). Plan was: Tata Motors symbol; Indian market context for the council from Yahoo, report only first | `config.py`, `council.py`, `core/scanner.py` |
 | **N5** | Optional: Upstox candles, if the user opens an account | `feeds.py`, `config.py` |
 
 Each step is tested, shown and approved before the next.

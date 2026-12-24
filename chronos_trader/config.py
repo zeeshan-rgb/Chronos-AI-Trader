@@ -96,6 +96,9 @@ if INDIA_EVENTS not in ("off", "report", "block"):
 # NSE India figures on screen (nse.py). To look at only: NSE's terms do not allow
 # them in paper trading, studies or learning, so no trading code can read them.
 NSE_VIEW = _flag("NSE_VIEW", False)
+# How NIFTY, the sector and India VIX are doing, beside setups on Indian stocks (india.py).
+# From Yahoo, information only: no vote, score or risk rule reads it.
+INDIA_REPORT = _flag("INDIA_REPORT", True)
 
 # Order book recorder (micro/recorder.py). MICRO_RECORD writes files in a program of its
 # own and touches no trade. MICRO_LIVE runs it inside Chronos instead, and then the scanner
@@ -205,7 +208,14 @@ WATCHLIST = [
     # ---- INDIAN STOCKS (NSE) ----
     _ns("RELIANCE", "Reliance"), _ns("TCS", "TCS"), _ns("HDFCBANK", "HDFC Bank"),
     _ns("INFY", "Infosys"), _ns("ICICIBANK", "ICICI Bank"), _ns("SBIN", "SBI"),
-    _ns("TATAMOTORS", "Tata Motors"), _ns("ADANIENT", "Adani Ent."),
+    _ns("ADANIENT", "Adani Ent."),
+    # Tata Motors split in two; its old symbol TATAMOTORS has no prices any more
+    _ns("TMPV", "Tata Motors Cars"), _ns("TMCV", "Tata Motors Trucks"),
+    _ns("BHARTIARTL", "Bharti Airtel"), _ns("LT", "Larsen & Toubro"), _ns("ITC", "ITC"),
+    _ns("HINDUNILVR", "Hindustan Unilever"), _ns("KOTAKBANK", "Kotak Bank"),
+    _ns("AXISBANK", "Axis Bank"), _ns("MARUTI", "Maruti Suzuki"),
+    _ns("SUNPHARMA", "Sun Pharma"), _ns("BAJFINANCE", "Bajaj Finance"), _ns("NTPC", "NTPC"),
+    _ns("TITAN", "Titan"), _ns("TATASTEEL", "Tata Steel"),
 
     # ---- INDICES ----
     {"symbol": "SPX",     "name": "S&P 500",     "type": "index", "yahoo": "^GSPC", "stooq": "^spx"},

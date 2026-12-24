@@ -44,6 +44,8 @@ config.RISK_LIMITS["max_cost_pct_of_risk"] = 1e9
 config.SIMILAR_TRADES = "off"
 # has its own tests in tests/test_skeptic.py
 config.SKEPTIC, config.SKEPTIC_AI = "off", False
+# asks Yahoo from a thread; has its own tests in tests/test_india.py
+config.INDIA_REPORT = False
 
 FX = {"USDJPY": 150.0, "USDINR": 85.0, "EURUSD": 1.1, "GBPUSD": 1.27}
 

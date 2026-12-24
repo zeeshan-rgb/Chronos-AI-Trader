@@ -46,6 +46,7 @@ news, journal, backtest. The other tabs follow a trade from idea to result:
 [Risk, execution, MT5 and TradingView setup](docs/CHRONOS_RISK_AND_EXECUTION.md) ·
 [Time Machine](docs/CHRONOS_TIME_MACHINE.md) ·
 [Test report](docs/CHRONOS_TEST_REPORT.md) ·
+[India](docs/CHRONOS_INDIA.md) ·
 [Order book recording](docs/CHRONOS_ORDER_BOOK.md) (`MICRO_RECORD=true`) ·
 [Audit](docs/CHRONOS_COMPLETE_AUDIT.md) ·
 [Roadmap](docs/CHRONOS_IMPLEMENTATION_ROADMAP.md)

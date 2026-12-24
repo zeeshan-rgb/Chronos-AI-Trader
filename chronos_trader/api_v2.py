@@ -14,7 +14,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import config, data_health, events, feeds, hf_models, market_hours, news, nse, stories, trader
+from . import config, data_health, events, feeds, hf_models, india as india_market, market_hours, news, nse, stories, trader
 from .core import health, marketdata, portfolio, research, risk as risk_mod, scanner, sizing, skeptic
 from .core.gateway import Refused
 from .core.instruments import asset_of, fx_to_account, spec_for
@@ -156,7 +156,9 @@ def candidates(limit: int = 60):
                                    "warnings": sim["warnings"]}
         r["age_sec"] = round(now - r["detected_at"])
         r["price_now"] = (ENGINE.market.get(r["symbol"]) or {}).get("price")
-    return Fast({"candidates": rows, "scan": p.last_scan,
+        if r["status"] in ("potential", "confirmed"):     # as it is now, not when found
+            r["india"] = india_market.context(asset_of(r["symbol"]), r["direction"], now)
+    return Fast({"candidates": rows, "india": india_market.market(now), "scan": p.last_scan,
                  "strategies": scanner.STRATEGIES, "ts": now})
 
 
@@ -202,6 +204,8 @@ def orders(limit: int = 60):
             r["skeptic_ai"] = {"message": ai[r["id"]]["message"],
                                "comment": ai[r["id"]]["data"].get("comment")}
         r["meta"].pop("features", None)
+        if r["state"] == "awaiting_approval":
+            r["india"] = india_market.context(asset_of(r["symbol"]), r["plan"]["side"])
     return Fast({"orders": rows, "ts": time.time()})
 
 

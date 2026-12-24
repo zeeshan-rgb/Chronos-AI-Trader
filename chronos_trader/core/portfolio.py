@@ -32,9 +32,10 @@ RETRY = 600                # and after a failure
 
 GROUPS = {
     "Technology": "AAPL MSFT GOOGL NVDA META AMD INTC PLTR NFLX TCS INFY",
-    "Shops and cars": "AMZN TSLA TATAMOTORS UBER",
-    "Banks and finance": "JPM V COIN HDFCBANK ICICIBANK SBIN",
-    "Food, media, industry": "KO DIS BA RELIANCE ADANIENT",
+    "Shops and cars": "AMZN TSLA TMPV TMCV MARUTI TITAN UBER",
+    "Banks and finance": "JPM V COIN HDFCBANK ICICIBANK SBIN KOTAKBANK AXISBANK BAJFINANCE",
+    "Food, media, industry": ("KO DIS BA RELIANCE ADANIENT BHARTIARTL LT ITC HINDUNILVR "
+                              "SUNPHARMA NTPC TATASTEEL"),
     "US share indices": "SPX NDX DJI SPY QQQ",
     "Indian share indices": "NIFTY50 BANKNIFTY",
     "European share indices": "DAX FTSE",

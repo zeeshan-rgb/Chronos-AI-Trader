@@ -97,6 +97,12 @@ ASSET_KEYWORDS = {
     "USDJPY": ["yen", "boj", "japan", "usd/jpy"],
     "XAUUSD": ["gold", "bullion", "xau"],
     "SPX": ["s&p", "sp500", "s&p 500", "wall street", "stocks"],
+    # plain text search: a short symbol such as LT would also be found in "result"
+    "TMPV": ["tata motors", "jaguar land rover"], "TMCV": ["tata motors"],
+    "BHARTIARTL": ["airtel"], "LT": ["larsen"], "ITC": ["itc ltd", "itc limited", "itc share"],
+    "HINDUNILVR": ["hindustan unilever"], "KOTAKBANK": ["kotak"], "AXISBANK": ["axis bank"],
+    "SUNPHARMA": ["sun pharma"], "BAJFINANCE": ["bajaj finance"],
+    "TITAN": ["titan company", "titan share"], "TATASTEEL": ["tata steel"],
     "NIFTY50": ["nifty", "sensex", "indian market", "nse", "rbi"],
     "NDX": ["nasdaq", "tech stocks"],
     "CL=F": ["oil", "crude", "opec", "wti", "brent"],

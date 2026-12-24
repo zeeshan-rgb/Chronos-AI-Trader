@@ -678,8 +678,8 @@ async function applySelection(){
 function renderMarketWatch(){
   const q=($('mwSearch').value||'').toUpperCase();
   const groups={};
-  WATCH.forEach(a=>{(groups[a.type]=groups[a.type]||[]).push(a);});
-  const order=['crypto','forex','index','stock','futures','fund'];
+  WATCH.forEach(a=>{const g=a.india&&a.type==='stock'?'Indian stock':a.type;(groups[g]=groups[g]||[]).push(a);});
+  const order=['crypto','forex','index','Indian stock','stock','futures','fund'];
   let html='';let total=0;
   for(const t of order){
     const list=(groups[t]||[]).filter(a=>!q||a.symbol.includes(q)||a.name.toUpperCase().includes(q));

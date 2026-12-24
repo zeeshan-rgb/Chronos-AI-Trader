@@ -8,7 +8,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .. import config, council, market_hours, news
+from .. import config, council, india, market_hours, news
 from . import decline, entry, health, marketdata, scanner, skeptic, timemachine as tm
 from .alerts import Alerts
 from .contracts import TradeCandidate, TradePerformance, new_id
@@ -122,6 +122,8 @@ class Pipeline:
                 todo.append(asset)
             else:
                 skipped["market closed"] = skipped.get("market closed", 0) + 1
+        if any(india.traded_in_india(a) for a in todo):
+            india.refresh(todo)
         snaps = self._load_all((a, iv, 300) for a in todo)
         for asset in todo:
             sym = asset["symbol"]
@@ -150,6 +152,7 @@ class Pipeline:
         """News and the council's latest view: shown beside the setup."""
         score, n, titles = news.ENGINE.asset_sentiment(asset["symbol"])
         block = news_block(asset, time.time(), config.RISK_LIMITS["news_blackout_min"])
+        cand.india = india.context(asset, cand.direction)
         cand.news = {"sentiment": score, "headlines": n, "top": titles[:2], "event": block}
         an = self.engine.last_analysis.get(asset["symbol"])
         if an and time.time() - an["ts"] < 1800 and an.get("interval") == cand.interval \

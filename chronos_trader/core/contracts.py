@@ -53,6 +53,7 @@ class TradeCandidate(Contract):
     reasons: list[str] = []
     news: dict[str, Any] = {}
     council: dict[str, Any] = {}
+    india: dict[str, Any] = {}              # the Indian market when it was found
     setup_score: float = Field(ge=0, le=100)   # a ranking, NOT a probability
     invalidation: float = Field(gt=0)
     status: Literal["potential", "confirmed", "triggered", "expired",
