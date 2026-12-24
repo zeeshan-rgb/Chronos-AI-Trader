@@ -310,8 +310,8 @@ class TradingEngine:
                      "'pip install -r requirements-ai.txt' if missing")
         except Exception:
             pass
-        # MICRO order-book recorder (opt-in via MICRO_RECORD=true in .env):
-        # records training data 24/7 + feeds live MICRO council predictions
+        # The order book inside Chronos (MICRO_LIVE=true): feeds setups and the
+        # council. Plain recording (MICRO_RECORD) is a separate program, see run.py.
         try:
             from .micro import live as micro_live
             micro_live.start_if_enabled(log=self.log)

@@ -97,6 +97,15 @@ if INDIA_EVENTS not in ("off", "report", "block"):
 # them in paper trading, studies or learning, so no trading code can read them.
 NSE_VIEW = _flag("NSE_VIEW", False)
 
+# Order book recorder (micro/recorder.py). MICRO_RECORD writes files in a program of its
+# own and touches no trade. MICRO_LIVE runs it inside Chronos instead, and then the scanner
+# makes "order_flow" setups from it: that changes trading, so keep it off during a test run.
+MICRO_RECORD = _flag("MICRO_RECORD", False)
+MICRO_LIVE = _flag("MICRO_LIVE", False)
+MICRO_SYMBOLS = [s.strip().upper() for s in
+                 os.getenv("MICRO_SYMBOLS", "BTCUSDT,ETHUSDT").split(",") if s.strip()]
+MICRO_MAX_GB = 20.0             # recording stops here; nothing is deleted
+
 # Network. Localhost unless a remote setup is configured on purpose.
 HOST = os.getenv("CHRONOS_HOST", "127.0.0.1")
 PORT = int(_num("CHRONOS_PORT", 8000, 1, 65535))

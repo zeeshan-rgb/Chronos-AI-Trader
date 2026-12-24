@@ -28,6 +28,7 @@ ONLY from information available at that instant (spec sections 6-15):
 Output: data_store/micro/<SYMBOL>_features.jsonl  (one row per sample)
 Run:    python -m chronos_trader.micro.microfeatures BTCUSDT
 """
+import gzip
 import json
 import math
 import sys
@@ -97,6 +98,8 @@ class FeatureEngine:
         if typ == "snap":
             self.bids = {p: q for p, q in r["bids"]}
             self.asks = {p: q for p, q in r["asks"]}
+        elif typ == "gap":              # the book is unknown until the next snapshot
+            self.bids, self.asks = {}, {}
         elif typ == "ev":
             side, ev = r["s"], r["e"]
             book = self.bids if side == "B" else self.asks
@@ -268,12 +271,14 @@ def iter_records(symbol):
     d = MICRO_DIR / symbol
     if not d.exists():
         return
-    for shard in sorted(d.glob("*.jsonl")):
-        with open(shard, encoding="utf-8") as fh:
+    for shard in sorted(d.glob("*.jsonl*")):
+        if shard.suffix not in (".jsonl", ".gz"):
+            continue
+        with (gzip.open if shard.suffix == ".gz" else open)(shard, "rt", encoding="utf-8") as fh:
             for line in fh:
                 try:
                     yield json.loads(line)
-                except Exception:
+                except ValueError:
                     continue
 
 

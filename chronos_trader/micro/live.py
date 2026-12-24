@@ -3,7 +3,10 @@ LIVE micro integration - runs the recorder inside the bot process (optional)
 and maintains a live FeatureEngine per symbol so the council's MICRO member
 can predict on the CURRENT order book.
 
-Enable in .env:      MICRO_RECORD=true
+Enable in .env:      MICRO_LIVE=true
+                     This changes trading: the scanner then makes "order_flow" setups.
+                     To only collect data, use MICRO_RECORD=true instead: run.py then
+                     starts the recorder as a program of its own.
 Symbols (default):   MICRO_SYMBOLS=BTCUSDT,ETHUSDT
 
 Design: one background thread runs the asyncio recorder; every record is
@@ -11,7 +14,6 @@ BOTH written to shards (training data) and fed into the in-memory
 FeatureEngine (live prediction). If websockets/exchange are unreachable,
 everything degrades silently - the bot works exactly as before.
 """
-import os
 import threading
 import time
 
@@ -115,13 +117,10 @@ def start_if_enabled(log=None):
     global _started
     if _started:
         return
-    enabled = os.getenv("MICRO_RECORD", "false").lower() in ("1", "true", "yes")
-    if not enabled:
+    if not config.MICRO_LIVE:
         return
     _started = True
-    symbols = [s.strip().upper() for s in
-               os.getenv("MICRO_SYMBOLS", "BTCUSDT,ETHUSDT").split(",")
-               if s.strip()]
+    symbols = config.MICRO_SYMBOLS
     t = threading.Thread(target=_run_recorder, args=(symbols,), daemon=True)
     t.start()
     if log:

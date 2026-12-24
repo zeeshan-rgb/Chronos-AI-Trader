@@ -5,6 +5,13 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-24
 
+- E7, recording: the order book recorder works for the first time. Its web address was
+  wrong, so Binance refused every connection; the futures address had moved; and missed
+  updates went unnoticed. It now joins updates by their numbers, starts again after a
+  hole, compresses finished hours and stops at 20 GB. `MICRO_RECORD=true` makes `run.py`
+  start it as a program of its own, shown in System Health. Before, that setting ran it
+  inside Chronos, where it would also have made trade setups; that is now `MICRO_LIVE`.
+
 - NSE holidays for 2026 and 2027 (`market_hours.py`), from NSE's website and circular
   NSE/CMTR/78111. Indian markets now count as closed on a holiday, instead of open with
   stale prices that were refused. This applies to paper trading too.

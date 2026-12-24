@@ -607,6 +607,9 @@ const S = {
         <p class="meta">Measured once a minute since Chronos started, for the last 24 hours.</p>` : none('The chart appears after two minutes.')}
       <h3>Background jobs</h3>${table(d.jobs, [['Job', j => j.what], ['Last seen', j => ago(j.last)], ['Rounds', j => num(j.times, 0), 1], ['Errors', j => num(j.errors, 0), 1],
         ['Last error', j => j.last_error ? h`${j.last_error}<div class="meta">${ago(j.last_error_at)}</div>` : '--'], ['', j => tag(j.state, { ok: 'good', stuck: 'bad' }[j.state] || 'amber')]], '')}
+      ${d.recorder ? h`<h3>Order book recording</h3><p class="meta">Collected to study later. Chronos does not trade on it. ${gb(d.recorder.bytes)} so far. ${d.recorder.error || ''}</p>
+        ${table(Object.entries(d.recorder.symbols), [['Market', r => h`<b>${r[0]}</b>`], ['Book changes', r => num(r[1].events, 0), 1], ['Trades', r => num(r[1].trades, 0), 1], ['Futures messages', r => num(r[1].futures, 0), 1],
+          ['Book started again', r => num(r[1].restarts, 0), 1], ['Newest', r => ago(r[1].last)]], 'Nothing yet.')}` : ''}
       <h3>Models on this PC</h3>${list(Object.entries(d.models).map(([k, v]) => `${k}: ${v}`))}
       <h3>Starts and crashes</h3>${table(d.log, [['When', x => at(x.ts)], ['', x => tag(x.kind, { started: 'info', crash: 'bad', error: 'amber' }[x.kind])], ['What', x => x.text]],
         'Nothing is written down yet.')}<p class="meta">Details are in data_store/crash.log.</p>`; } },

@@ -14,6 +14,7 @@ from collections import deque
 from pathlib import Path
 
 from .. import config
+from ..micro import recorder
 
 MB, GB = 2 ** 20, 2 ** 30
 
@@ -205,6 +206,11 @@ def report(engine, sources=(), calendar=None, models=None, now=None, up=None):
         check("Economic calendar", "ok" if calendar["ok"] else "warn",
               f"{calendar['events']} events" if calendar["ok"]
               else calendar["error"] or "not loaded yet")
+    rec = recorder.report(now)
+    if rec:
+        check("Order book recorder", "ok" if rec["state"] == "recording" else "warn",
+              f"recording {', '.join(rec['symbols'])}; {size(rec['bytes'])} so far"
+              if rec["state"] == "recording" else f"{rec['state']}: {rec['error'] or 'no answer'}")
     if config.MT5_ENABLED:
         a = engine.pipeline.gateway.adapters["mt5"].account()
         check("MT5 demo", "ok" if a["ready"] else "warn", a["why"] or "connected")
@@ -217,7 +223,7 @@ def report(engine, sources=(), calendar=None, models=None, now=None, up=None):
     except OSError:
         db = None
     return {"ts": now, "started": STARTED, "slept": round(slept), "checks": checks, "memory": mem, "disks": drives,
-            "jobs": jobs, "log": log, "database": db, "models": models or {},
+            "jobs": jobs, "log": log, "database": db, "models": models or {}, "recorder": rec,
             "memory_curve": [{"t": t, "mb": round(b / MB)} for t, b in points[::step]]}
 
 

@@ -262,13 +262,13 @@ def api_micro():
     """Microstructure system status: recorder, dataset sizes, model, shadow."""
     from .micro import live as micro_live
     from .micro import predictor as micro_pred
-    from .micro.recorder import MICRO_DIR
-    out = {"recorder": micro_live.status(), "symbols": {}}
+    from .micro.recorder import MICRO_DIR, report
+    out = {"recorder": report() or micro_live.status(), "symbols": {}}
     if MICRO_DIR.exists():
         for d in MICRO_DIR.iterdir():
             if d.is_dir():
                 sym = d.name
-                shards = list(d.glob("*.jsonl"))
+                shards = list(d.glob("*.jsonl*"))
                 size_mb = sum(f.stat().st_size for f in shards) / 1e6
                 out["symbols"][sym] = {
                     "shards": len(shards),

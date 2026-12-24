@@ -77,7 +77,38 @@ def may_restart(crashes, now):
     return sum(1 for t in crashes if now - t < CRASH_WINDOW) < MAX_CRASHES
 
 
+def keep_recording(stop, running):
+    """The order book recorder as a program of its own: if it fails, Chronos goes on.
+    It starts again after a minute; it ends by itself when its space is used up."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    while not stop.is_set():
+        running[:] = [subprocess.Popen([sys.executable, "-m", "chronos_trader.micro.recorder"],
+                                       cwd=here)]
+        if stop.is_set():
+            running[0].terminate()
+        if running[0].wait() == 0:
+            return
+        stop.wait(60)
+
+
 def watch(args):
+    """Chronos, and beside it the order book recorder when that is switched on."""
+    from chronos_trader import config
+    stop, running = threading.Event(), []
+    if config.MICRO_RECORD and not config.MICRO_LIVE:
+        threading.Thread(target=keep_recording, args=(stop, running), daemon=True).start()
+    try:
+        return watch_chronos(args)
+    finally:
+        stop.set()
+        for p in running:
+            try:
+                p.wait(timeout=5)           # Ctrl+C reached it too
+            except (subprocess.TimeoutExpired, KeyboardInterrupt):
+                p.terminate()
+
+
+def watch_chronos(args):
     """Run Chronos as a child process; start it again after a crash."""
     crashes, first = [], True
     while True:

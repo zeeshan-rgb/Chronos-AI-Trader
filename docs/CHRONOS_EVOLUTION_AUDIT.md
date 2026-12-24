@@ -69,7 +69,7 @@ bar except news; nothing is proven.
 | --- | --- | --- |
 | Order-flow **proxy** from candles (close position, delta flips, absorption) | `strategies.order_flow`, `indicators.py`, scanner setup `order_flow` | Built, and correctly called a proxy. |
 | VWAP (session) and VWAP reclaim | `indicators.py`, scanner | Built. |
-| Real order book: depth, imbalance, trades, liquidations | `micro/recorder.py` (Binance websockets) | Experimental: the recorder exists, but `data_store/micro/` is **empty**. The `micro` model has only seen synthetic data. |
+| Real order book: depth, imbalance, trades, liquidations | `micro/recorder.py` (Binance websockets) | Recorder repaired on 2026-12-24 (`CHRONOS_ORDER_BOOK.md`); until then `data_store/micro/` was **empty**. The `micro` model has only seen synthetic data. |
 | Volume profile, liquidity zones, sweeps, anomaly detection | | Missing. |
 | Spread analysis | | Missing: spreads are fixed per asset class, not observed. |
 
