@@ -17,7 +17,7 @@
 //| tried is never sent again, also after a restart of MT5.           |
 //+------------------------------------------------------------------+
 #property strict
-#property version "2.00"
+#property version "2.10"
 
 input string ChronosURL  = "http://127.0.0.1:8000";
 input string BridgeToken = "";
@@ -212,9 +212,9 @@ void Close(string o)
   }
 
 //--- report account, positions and finished orders -------------------
-double ClosedSince(datetime from, string &done)
+double ClosedSince(datetime from)
   {
-   double sum = 0;  done = "";
+   double sum = 0;
    if(!HistorySelect(from, TimeCurrent()+60)) return 0;
    for(int i=0; i<HistoryDealsTotal(); i++)
      {
@@ -224,18 +224,56 @@ double ClosedSince(datetime from, string &done)
       double pnl = HistoryDealGetDouble(d,DEAL_PROFIT)+HistoryDealGetDouble(d,DEAL_SWAP)
                    +HistoryDealGetDouble(d,DEAL_COMMISSION);
       if(HistoryDealGetInteger(d,DEAL_TYPE)<=DEAL_TYPE_SELL) sum += pnl;
-      if(HistoryDealGetInteger(d,DEAL_ENTRY)!=DEAL_ENTRY_OUT) continue;
-      // the id is in the comment of the deal that opened the position
-      long pos = HistoryDealGetInteger(d,DEAL_POSITION_ID);
-      for(int k=0; k<i; k++)
-        {
-         ulong q = HistoryDealGetTicket(k);
-         if(HistoryDealGetInteger(q,DEAL_POSITION_ID)!=pos) continue;
-         string id = FullId(HistoryDealGetString(q,DEAL_COMMENT));
-         if(id!="") { done += (done==""?"":",")+"\""+id+"\":"+Num(pnl,2); break; }
-        }
      }
    return sum;
+  }
+
+string Why(long reason)
+  {
+   if(reason==DEAL_REASON_SL) return "stop hit";
+   if(reason==DEAL_REASON_TP) return "target hit";
+   if(reason==DEAL_REASON_SO) return "closed by the broker: margin too low";
+   if(reason==DEAL_REASON_EXPERT) return "closed from Chronos";
+   return "closed by hand";
+  }
+
+// Chronos's finished trades of the last 60 days, newest first, at most 50: a trade
+// may be open over weekends, and Chronos may have been off when it closed.
+string Finished()
+  {
+   string out = "";  int found = 0;
+   if(!HistorySelect(TimeCurrent()-60*86400, TimeCurrent()+60)) return "";
+   int n = HistoryDealsTotal();
+   // broker time -> world time, to the quarter of an hour
+   long shift = (long)MathRound((double)(TimeTradeServer()-TimeGMT())/900.0)*900;
+   for(int i=0; i<n && found<50; i++)
+     {
+      ulong first = HistoryDealGetTicket(n-1-i);      // from the newest opening deal back
+      if(HistoryDealGetInteger(first,DEAL_ENTRY)!=DEAL_ENTRY_IN) continue;
+      if(HistoryDealGetInteger(first,DEAL_MAGIC)!=MAGIC) continue;
+      long pos = HistoryDealGetInteger(first,DEAL_POSITION_ID);
+      double pnl = 0, volume = 0, price = 0;  long closed = 0, reason = 0;
+      for(int k=0; k<n; k++)
+        {
+         ulong d = HistoryDealGetTicket(k);
+         if(HistoryDealGetInteger(d,DEAL_POSITION_ID)!=pos) continue;
+         pnl += HistoryDealGetDouble(d,DEAL_PROFIT)+HistoryDealGetDouble(d,DEAL_SWAP)
+                +HistoryDealGetDouble(d,DEAL_COMMISSION)+HistoryDealGetDouble(d,DEAL_FEE);
+         if(HistoryDealGetInteger(d,DEAL_ENTRY)==DEAL_ENTRY_IN)
+           { volume += HistoryDealGetDouble(d,DEAL_VOLUME); continue; }
+         volume -= HistoryDealGetDouble(d,DEAL_VOLUME);
+         price = HistoryDealGetDouble(d,DEAL_PRICE);
+         closed = HistoryDealGetInteger(d,DEAL_TIME);
+         reason = HistoryDealGetInteger(d,DEAL_REASON);
+        }
+      if(closed==0 || volume>0.0000001) continue;     // still open, or partly
+      out += (out==""?"":",")+"{\"id\":\""+FullId(HistoryDealGetString(first,DEAL_COMMENT))+
+             "\",\"ticket\":\""+IntegerToString(pos)+"\",\"pnl\":"+Num(pnl,2)+
+             ",\"price\":"+Num(price)+",\"time\":"+IntegerToString(closed-shift)+
+             ",\"reason\":\""+Why(reason)+"\"}";
+      found++;
+     }
+   return out;
   }
 
 void Sync()
@@ -261,16 +299,16 @@ void Sync()
    datetime day = StringToTime(TimeToString(TimeCurrent(),TIME_DATE));
    MqlDateTime dt; TimeToStruct(day,dt);
    datetime week = day - ((dt.day_of_week+6)%7)*86400;
-   string done, unused;
-   double weekPnl = ClosedSince(week, done);
-   double dayPnl  = ClosedSince(day, unused);
+   double weekPnl = ClosedSince(week);
+   double dayPnl  = ClosedSince(day);
+   string closed  = Finished();
    string reply;
    Http("POST","/mt5/sync","{\"demo\":"+(IsDemo()?"true":"false")+
         ",\"currency\":\""+AccountInfoString(ACCOUNT_CURRENCY)+"\""+
         ",\"balance\":"+Num(AccountInfoDouble(ACCOUNT_BALANCE),2)+
         ",\"equity\":"+Num(AccountInfoDouble(ACCOUNT_EQUITY),2)+
         ",\"day_pnl\":"+Num(dayPnl,2)+",\"week_pnl\":"+Num(weekPnl,2)+
-        ",\"positions\":["+pos+"],\"done\":{"+done+"}}", reply);
+        ",\"positions\":["+pos+"],\"closed\":["+closed+"]}", reply);
   }
 
 //--- main loop -------------------------------------------------------

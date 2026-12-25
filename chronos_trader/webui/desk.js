@@ -139,6 +139,13 @@ function indiaMarket(m) {
 }
 
 /* ---------------- shared views ---------------- */
+const mt5Results = (r, money) => r && r.closed ? h`<h3>Finished MT5 trades</h3>
+  <div class="tiles">${tile('finished', r.closed)}${tile('won', r.won)}${tile(`result, ${money || 'account money'}`, sign(r.pnl))}
+    ${r.unknown ? tile('result not known', r.unknown) : ''}</div>
+  ${table(r.trades, [['Trade', t => h`${side(t.side)} <b>${t.symbol}</b> <span class="meta">${words(t.strategy)}</span>`], ['Opened', t => at(t.opened_at)],
+    ['Closed', t => at(t.closed_at)], ['Entry', t => fmt(t.entry), 1], ['Exit', t => fmt(t.price), 1], ['Why it closed', t => t.reason || '--'],
+    ['Result', t => sign(t.pnl), 1], ['In R', t => sign(t.r, 2, 'R'), 1], ['', t => btn('History', 'trace', t.trace_id)]], '')}
+  <p class="meta">As MT5 reported it, with swap and commission. These trades are not in the paper results.</p>` : '';
 const symbols = () => WATCH.map(a => h`<option>${a.symbol}</option>`);
 const plan = c => h`${fmt(c.entry)} / <span class="down">${fmt(c.stop)}</span> /
   <span class="up">${fmt(c.targets.at(-1))}</span>`;
@@ -441,7 +448,8 @@ const S = {
       <h3>MT5 bridge</h3><p>${!o.safety.mt5_enabled ? 'Off. Set MT5_ENABLED=true in .env to use it.'
         : o.mt5.ready ? `Ready, ${o.mt5.demo ? 'demo' : 'REAL'} account, last report ${ago(o.mt5.last_report)}.` : o.mt5.why}</p>
       ${o.mt5.positions.length ? table(o.mt5.positions, [['Position', p => h`${side(p.side)} ${p.symbol}`], ['Quantity', p => fmt(p.qty), 1],
-        ['Entry', p => fmt(p.entry), 1], ['Stop', p => fmt(p.sl), 1], ['Target', p => fmt(p.tp), 1], ['Profit', p => sign(p.pnl), 1]], '') : ''}` },
+        ['Entry', p => fmt(p.entry), 1], ['Stop', p => fmt(p.sl), 1], ['Target', p => fmt(p.tp), 1], ['Profit', p => sign(p.pnl), 1]], '') : ''}
+      ${mt5Results(o.mt5.results, o.mt5.currency)}` },
 
   alerts: { name: 'Intelligent Alerts', every: 5000,
     top: () => h`<h2>Intelligent Alerts</h2><p>Each event rings once. A price alert is removed after it rings.</p>

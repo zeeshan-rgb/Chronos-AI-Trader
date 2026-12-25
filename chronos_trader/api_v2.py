@@ -131,7 +131,8 @@ def overview():
         "save_error": ENGINE.save_error,
         "mt5": {"ready": acct["ready"], "why": acct["why"], "demo": sync.get("demo"),
                 "last_report": sync.get("ts"), "positions": sync.get("positions", []),
-                "equity": sync.get("equity")}}
+                "equity": sync.get("equity"), "currency": sync.get("currency"),
+                "results": g.mt5_results()}}
 
 
 def webhook_secret():

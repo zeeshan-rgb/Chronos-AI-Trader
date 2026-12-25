@@ -5,6 +5,12 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-24
 
+- MT5 results: the profit or loss of a finished MT5 trade was only in the audit history and
+  on no screen. It is now kept with the order and shown in Execution Monitor, with the total,
+  and named in the alert. It stays out of the paper results. Bridge 2.10 also reports trades
+  that were open over a weekend, the exit price and why the trade closed; before, a trade opened
+  in one week and closed in the next had no result.
+
 - N4: India beside the international markets, in the same screens. Market Scanner, Trade
   Candidates, Entry Monitor and Exit Planner have All markets / India / International
   buttons. Setups on Indian shares show whether NIFTY 50 and their sector agree, with India

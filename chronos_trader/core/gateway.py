@@ -21,7 +21,7 @@ from .. import config, earnings, events, news
 from . import exits, marketdata, portfolio, risk as risk_mod, sizing, skeptic
 from .contracts import (ApprovalRecord, ExecutionResult, ExitPlan, OrderIntent,
                         TradeCandidate, new_id)
-from .instruments import asset_of, fx_to_account, spec_for
+from .instruments import ACCOUNT_CCY, asset_of, fx_to_account, spec_for
 
 TICKET_TTL = 180            # seconds a ticket may wait for you
 BAND_R = 0.25               # approved price band, as a share of the risk
@@ -677,8 +677,7 @@ class Gateway:
                             "tp": _num(p.get("tp")) or 0.0, "pnl": _num(p.get("pnl")) or 0.0,
                             "fx": (fx_to_account(spec_for(a).quote) if a else None) or 1.0,
                             "meta": {"asset_type": a["type"] if a else ""}})
-        known = {str(k)[:40]: _num(v) or 0.0 for k, v in (body.get("done") or {}).items()} \
-            if isinstance(body.get("done"), dict) else {}
+        known = _finished(body)
         self.store.kv_set("mt5_sync", {
             "ts": time.time(), "demo": body.get("demo") is True, "equity": num("equity"),
             "balance": num("balance"), "currency": str(body.get("currency", ""))[:8],
@@ -686,25 +685,69 @@ class Gateway:
         # a broker may rewrite the comment that carries our id; the position
         # number it gave when the order filled still finds the position
         held, now = {p["id"] for p in pos}, time.time()
+        self._mt5_late_results(known)
         tickets = {p["ticket"] for p in pos if p["ticket"]}
         for o in self.orders(("sent", "unknown", "filled"), adapter="mt5"):
             ref = str((o.get("result") or {}).get("broker_ref") or "")
             if o["state"] == "filled":
                 if o["id"] not in held and ref not in tickets and now - o["updated"] > 20:
-                    self.closed(o["id"], o["trace_id"], "closed at the broker",
-                                {"order": o["id"], "pnl": known.get(o["id"])})
-                    self.alerts.ring("position_closed", o["id"], f"{o['symbol']} closed on MT5",
-                                     "info", o["symbol"], o["trace_id"])
+                    r = known.get(o["id"]) or known.get(ref)
+                    self.closed(o["id"], o["trace_id"], "closed at the broker" + (
+                        f", result {r['pnl']:+.2f}" if r else "; MT5 has not sent the result yet"),
+                        {"order": o["id"], "pnl": r and r["pnl"]})
+                    if r:
+                        self._mt5_result(o, r)
+                    self.alerts.ring("position_closed", o["id"], f"{o['symbol']} closed on MT5"
+                                     + (f": {r['reason']}, {r['pnl']:+.2f}" if r else ""),
+                                     "warn" if r and r["pnl"] < 0 else "info",
+                                     o["symbol"], o["trace_id"])
             elif o["id"] in held:
                 self.mt5_ack({"id": o["id"], "ok": True, "ticket": "from sync"})
             elif now - o.get("sent_at", now) > 120:
                 if o["id"] in known:
                     self.closed(o["id"], o["trace_id"], "opened and closed at the broker",
-                                {"order": o["id"], "pnl": known[o["id"]]})
+                                {"order": o["id"], "pnl": known[o["id"]]["pnl"]})
+                    self._mt5_result(o, known[o["id"]])
                 elif self._move(o["id"], ("sent",), "unknown"):
                     self.alerts.ring("reconcile", o["id"], f"{o['symbol']}: MT5 never confirmed "
                                      "this order. Check it in MT5 before trading again.",
                                      "critical", o["symbol"], o["trace_id"])
+
+    def _mt5_result(self, o, r):
+        """Keep what a finished MT5 trade made, with its order. It stays apart from
+        the paper results: they are two different tests."""
+        res, fx = o.get("result") or {}, (o.get("size") or {}).get("fx") or 1.0
+        price, qty = res.get("fill_price"), res.get("fill_qty")
+        risk = abs(price - o["plan"]["stop"]) * qty * fx if price and qty else 0
+        dollars = (self.store.kv_get("mt5_sync") or {}).get("currency") == ACCOUNT_CCY
+        return self._move(o["id"], ("closed",), "closed", outcome=r | {
+            "r": round(r["pnl"] / risk, 2) if risk > 0 and dollars else None})
+
+    def _mt5_late_results(self, known):
+        """Results that arrive after the trade was already marked closed, or that now
+        come with the exit price (bridge 2.10) where only the profit was known."""
+        if not known:
+            return
+        for o in self.orders(("closed",), 200, "mt5"):
+            r = known.get(o["id"]) or known.get(str((o.get("result") or {}).get("broker_ref")))
+            had = o.get("outcome")
+            if not r or had and (had["price"] or not r["price"]):
+                continue
+            if self._mt5_result(o, r) and not (had and had["pnl"] == r["pnl"]):
+                self.store.event(o["trace_id"], "closed", f"MT5 reported the result: {r['pnl']:+.2f}",
+                                 {"order": o["id"], "pnl": r["pnl"]})
+
+    def mt5_results(self):
+        """The finished MT5 trades, newest first, and what they made together."""
+        trades = [{"order": o["id"], "trace_id": o["trace_id"], "symbol": o["symbol"],
+                   "side": o["plan"]["side"], "strategy": (o.get("meta") or {}).get("strategy"),
+                   "entry": (o.get("result") or {}).get("fill_price"),
+                   "opened_at": (o.get("result") or {}).get("created"),
+                   **(o.get("outcome") or {"pnl": None})}
+                  for o in self.orders(("closed",), 500, "mt5")]
+        told = [t["pnl"] for t in trades if t["pnl"] is not None]
+        return {"closed": len(trades), "unknown": len(trades) - len(told),
+                "won": sum(x > 0 for x in told), "pnl": round(sum(told), 2), "trades": trades[:50]}
 
     # ---------------------------------------------------------- reconcile
     def recover(self):
@@ -749,6 +792,24 @@ class Gateway:
             self.alerts.ring("reconcile", f"{i['order']}:{i['symbol']}:{i['problem']}",
                              f"{i['symbol']}: {i['problem']}", "critical", i["symbol"])
         return issues
+
+
+def _finished(body):
+    """{order id and position number: result} from the bridge's report. Bridges before
+    2.10 send only `done`: the order id with its profit, for this week."""
+    out = {}
+    if isinstance(body.get("done"), dict):
+        for k, v in body["done"].items():
+            if _num(v) is not None:
+                out[str(k)[:40]] = {"pnl": _num(v), "price": None, "closed_at": None,
+                                    "reason": "closed at the broker"}
+    rows = body.get("closed")
+    for c in rows[:200] if isinstance(rows, list) else ():
+        if isinstance(c, dict) and _num(c.get("pnl")) is not None:
+            r = {"pnl": _num(c["pnl"]), "price": _num(c.get("price")), "closed_at": _num(c.get("time")),
+                 "reason": str(c.get("reason") or "closed at the broker")[:40]}
+            out |= {str(c[k])[:40]: r for k in ("id", "ticket") if c.get(k)}
+    return out
 
 
 def _num(x):

@@ -540,6 +540,65 @@ class MT5(unittest.TestCase):
         self.sync(positions=[])                              # gone at the broker
         self.assertEqual(self.g.order(t["id"])["state"], "closed")
 
+    def filled(self):
+        config.MT5_ENABLED = True
+        self.sync()
+        t = self.ticket()
+        self.p.approve(t["id"], t["fingerprint"])
+        self.g.mt5_commands()
+        self.g.mt5_ack({"id": t["id"], "ok": True, "price": 100.0, "qty": 5, "ticket": "77"})
+        with self.p.store.db() as c:
+            c.execute("UPDATE orders SET updated=updated-60")
+        return self.g.order(t["id"])
+
+    def test_the_result_is_kept_and_shown(self):
+        o = self.filled()
+        lost = -5 * (100.0 - o["plan"]["stop"])
+        self.sync(closed=[{"id": "", "ticket": "77", "pnl": lost, "price": o["plan"]["stop"],
+                           "time": 1798063381, "reason": "stop hit"}])      # the comment was rewritten
+        got = self.g.mt5_results()
+        self.assertEqual((got["closed"], got["won"], got["unknown"], got["pnl"]), (1, 0, 0, round(lost, 2)))
+        t = got["trades"][0]
+        self.assertEqual((t["r"], t["reason"], t["closed_at"], t["entry"]), (-1.0, "stop hit", 1798063381, 100.0))
+        rung = next(a for a in self.p.alerts.list() if a["kind"] == "position_closed")
+        self.assertIn("stop hit", rung["message"])
+        self.assertEqual(self.p.results(), [])                              # not a paper trade
+        self.assertEqual(self.p.analytics()["overall"]["trades"], 0)
+
+    def test_a_result_that_comes_late_is_written_once(self):
+        o = self.filled()
+        self.sync()
+        self.assertEqual((self.g.mt5_results()["unknown"], self.g.mt5_results()["pnl"]), (1, 0))
+        for _ in range(3):
+            self.sync(done={o["id"]: 12.5})                                 # an older bridge
+        self.assertEqual((self.g.mt5_results()["won"], self.g.mt5_results()["pnl"]), (1, 12.5))
+        said = [e for e in self.p.store.events_of("closed", 50) if "MT5 reported" in e["message"]]
+        self.assertEqual(len(said), 1)
+        self.sync(closed=[{"id": o["id"], "pnl": 12.5, "price": 102.5, "time": 5, "reason": "target hit"}])
+        self.sync(done={o["id"]: 12.5})                                     # does not take it away again
+        t = self.g.mt5_results()["trades"][0]
+        self.assertEqual((t["price"], t["reason"]), (102.5, "target hit"))
+        said = [e for e in self.p.store.events_of("closed", 50) if "MT5 reported" in e["message"]]
+        self.assertEqual(len(said), 1)
+
+    def test_a_result_does_not_close_an_open_trade(self):
+        o = self.filled()
+        self.sync(positions=[{"id": o["id"], "ticket": "77", "symbol": "BTCUSDT", "side": "BUY", "qty": 5,
+                              "entry": 100, "sl": 99}], closed=[{"id": o["id"], "pnl": 3}])
+        self.assertEqual(self.g.order(o["id"])["state"], "filled")
+        self.assertEqual(self.g.mt5_results()["closed"], 0)
+
+    def test_broken_results_are_left_out(self):
+        o = self.filled()
+        for bad in ("x", [1, None, {"id": o["id"]}, {"id": o["id"], "pnl": "nan"}], {"id": 1}):
+            self.sync(closed=bad, done=bad)
+        self.assertEqual(self.g.mt5_results()["unknown"], 1)
+
+    def test_no_r_in_another_currency(self):
+        o = self.filled()
+        self.sync(currency="EUR", closed=[{"id": o["id"], "pnl": -5}])
+        self.assertIsNone(self.g.mt5_results()["trades"][0]["r"])
+
     def test_auto_never_reaches_mt5(self):
         config.MT5_ENABLED = self.e.auto_trade = True
         self.sync()
