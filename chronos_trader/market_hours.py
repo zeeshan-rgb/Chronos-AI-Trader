@@ -100,6 +100,39 @@ def session_bounds(asset, now_ts=None):
     return (parts[0][0].timestamp(), parts[-1][1].timestamp()) if parts else None
 
 
+def trades_on(asset, day):
+    """Does this market trade on that date? Holidays only where there is a list."""
+    venue = _venue_for(asset) if asset else "forex"
+    if venue == "crypto":
+        return True
+    return bool(_cash_day(venue, day)) if venue in CASH else day.weekday() < 5
+
+
+def _utc_day(ts):
+    return datetime.fromtimestamp(ts, tz=timezone.utc).date()
+
+
+def days_missed(asset, bar_t, now):
+    """Trading days between the daily candle that began at `bar_t` and today,
+    both left out. 0 is normal, also on a Monday or after a known holiday."""
+    day, end, n = _utc_day(bar_t) + timedelta(days=1), _utc_day(now), 0
+    while day < end and n < 10:
+        n += trades_on(asset, day)
+        day += timedelta(days=1)
+    return n
+
+
+def after_trading_days(asset, ts, n):
+    """Midnight UTC at the end of the n-th trading day from `ts` on."""
+    day = _utc_day(ts)
+    for _ in range(60):
+        n -= trades_on(asset, day)
+        day += timedelta(days=1)
+        if n <= 0:
+            break
+    return datetime.combine(day, dtime(0), timezone.utc).timestamp()
+
+
 def market_status(asset, now_ts=None):
     """Returns {open, venue, session, note, holidays_known}."""
     now = datetime.fromtimestamp(now_ts or time.time(), tz=timezone.utc)

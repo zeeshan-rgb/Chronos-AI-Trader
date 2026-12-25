@@ -10,6 +10,7 @@ drops into a realistic random-walk SIMULATOR so the whole bot keeps running,
 and clearly labels the data as "SIMULATED".
 """
 import math
+import calendar
 import random
 import time
 import threading
@@ -36,7 +37,24 @@ CACHE_TTL = _cfg.PERF["cache_ttl"]   # perf-mode dependent feed cache
 #  native: 1m 5m 15m 30m 1h    resampled: 2m (2x1m), 10m (2x5m)
 # --------------------------------------------------------------------------- #
 RESAMPLE = {"2m": ("1m", 2), "10m": ("5m", 2)}
-VALID_INTERVALS = ["1m", "2m", "5m", "10m", "15m", "30m", "1h"]
+VALID_INTERVALS = ["1m", "2m", "5m", "10m", "15m", "30m", "1h", "1d"]
+
+
+def daily(rows):
+    """One candle per trading date, stamped midnight UTC. Exchanges stamp a day
+    with its local opening time, which moves with the clocks, and the running
+    day with the time of the last trade. London's midnight is 23:00 UTC in
+    summer, hence the hour."""
+    out = []
+    for c in rows:
+        t = float((c["t"] + 3600) // 86400 * 86400)
+        if out and out[-1]["t"] == t:
+            b = out[-1]
+            b["h"], b["l"] = max(b["h"], c["h"]), min(b["l"], c["l"])
+            b["c"], b["v"] = c["c"], max(b["v"], c["v"])
+        else:
+            out.append(dict(c, t=t))
+    return out
 
 
 def _resample(candles, k, step=None):
@@ -94,7 +112,7 @@ def _binance_pages(symbol, interval, bars, host):
 
 def _okx(symbol, interval="5m", limit=200):
     inst = symbol.replace("USDT", "-USDT")
-    bar = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "1d": "1D"}.get(interval, "5m")
+    bar = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "1d": "1Dutc"}.get(interval, "5m")
     r = requests.get("https://www.okx.com/api/v5/market/candles",
                      params={"instId": inst, "bar": bar, "limit": min(limit, 300)},
                      headers=UA, timeout=TIMEOUT)
@@ -159,7 +177,7 @@ def _stooq(stooq_symbol, interval="5m", limit=200):
         p = ln.split(",")
         if len(p) < 5:
             continue
-        out.append({"t": time.mktime(time.strptime(p[0], "%Y-%m-%d")),
+        out.append({"t": calendar.timegm(time.strptime(p[0], "%Y-%m-%d")),
                     "o": float(p[1]), "h": float(p[2]), "l": float(p[3]),
                     "c": float(p[4]), "v": float(p[5]) if len(p) > 5 and p[5] else 0})
     return out
@@ -240,7 +258,7 @@ class _SimSeries:
             last["v"] += abs(self.rng.gauss(30, 10))
 
 
-_IV_SEC = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600}
+_IV_SEC = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "1d": 86400}
 
 
 def _simulated(symbol, limit=200, interval="5m"):
@@ -310,6 +328,8 @@ class ShortAnswer(Exception):
 
 def _ask(p, asset, interval, limit):
     candles = _watched(p.name, lambda: p.candles(asset, interval, limit), need=30)
+    if interval == "1d":
+        candles = daily(candles)
     try:                      # a fault in the report must never cost us the prices
         if interval in _IV_SEC:
             data_health.HEALTH.inspected(
@@ -326,7 +346,7 @@ def _ask(p, asset, interval, limit):
 
 def get_candles(asset, interval="5m", limit=200):
     """Returns (candles, source_name). Never raises.
-    Supports 1m 2m 5m 10m 15m 30m 1h (2m/10m are resampled)."""
+    Supports 1m 2m 5m 10m 15m 30m 1h 1d (2m/10m are resampled)."""
     if interval in RESAMPLE:
         base, k = RESAMPLE[interval]
         candles, src = get_candles(asset, base, limit * k + k)
@@ -386,12 +406,14 @@ def get_history(asset, interval="5m", bars=3000):
                 continue
     if not out and asset.get("yahoo"):
         try:
-            rng = {"1m": "7d", "1h": "2y"}.get(interval, "60d")
+            rng = {"1m": "7d", "1h": "2y", "1d": "10y"}.get(interval, "60d")
             out = _watched("yahoo", lambda: _yahoo(asset["yahoo"], interval, bars, rng),
                            timed=False)
             src = "yahoo"
         except Exception:
             pass
+    if interval == "1d":
+        out = daily(out)
     if not out:                       # other exchanges give one page only
         out, src = get_candles(asset, interval, min(bars, 300))
         if src == "SIMULATED":

@@ -95,13 +95,14 @@ class Intelligence:
         for g in due:
             asset, step = asset_of(g["symbol"]), STEP[g["interval"]]
             end = g["ts"] + g["horizon"]
+            wait = 5 * step if g["interval"] == "1d" else step      # weekends and holidays
             bar = None
             if asset:
                 snap = load(asset, g["interval"], 300, now)
                 if not snap.simulated:
-                    bar = next((b for b in snap.bars if end <= b["t"] + step <= end + step), None)
+                    bar = next((b for b in snap.bars if end <= b["t"] + step <= end + wait), None)
             if bar is None:
-                if now - end < 2 * 86400 and asset:
+                if now - end < max(2 * 86400, wait) and asset:
                     continue            # the market may be closed or the feed down
                 self._store_result(g["group_id"], now, None, None)
                 continue

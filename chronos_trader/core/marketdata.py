@@ -10,11 +10,16 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 
-from .. import feeds
+from .. import feeds, market_hours
+from .instruments import asset_of
 
 STEP = {"1m": 60, "2m": 120, "5m": 300, "10m": 600, "15m": 900, "30m": 1800,
         "1h": 3600,
-        "4h": 14400, "1d": 86400}      # studies only; live trading stops at 1h
+        "4h": 14400, "1d": 86400}      # 4h is for studies only
+OVERNIGHT = {"4h", "1d"}       # trades on these are held past the market's close
+# Prices of open trades are followed on these candles instead, so that a stop
+# inside a long candle is seen when it happens
+FOLLOW = {"1d": "1h"}
 # sources known to serve the requested intraday timeframe
 REAL_SOURCES = {"binance", "binance.vision", "okx", "kraken", "coinbase", "yahoo"}
 
@@ -55,6 +60,15 @@ def max_age(interval):
     return STEP[interval] * 1.5 + 60
 
 
+def _stale(symbol, interval, bar_t, age, now):
+    if interval != "1d":
+        return age > max_age(interval)
+    asset = asset_of(symbol)
+    known = asset and market_hours.market_status(asset, now)["holidays_known"]
+    # without a holiday list a long weekend looks like missing days
+    return market_hours.days_missed(asset, bar_t, now) > (0 if known else 2)
+
+
 def build(symbol, interval, candles, source, now=None, need=60):
     now = time.time() if now is None else now
     step = STEP[interval]
@@ -70,7 +84,9 @@ def build(symbol, interval, candles, source, now=None, need=60):
     if not rows:
         snap.problems.append("no usable candles")
         return snap
-    if bad > max(2, 0.02 * len(candles)):
+    # Yahoo's daily currency candles often close a hair outside their own range.
+    # Those days are left out, as in the study; the rest is still a good series.
+    if bad > max(2, (0.1 if interval == "1d" else 0.02) * len(candles)):
         snap.problems.append(f"{bad} damaged candles")
     if rows[-1]["t"] > now + step:
         snap.problems.append("candles dated in the future")
@@ -92,10 +108,20 @@ def build(symbol, interval, candles, source, now=None, need=60):
     if snap.bars:
         snap.bar_close = snap.bars[-1]["t"] + step
         snap.age = now - snap.bar_close
-        if snap.age > max_age(interval):
+        if _stale(symbol, interval, snap.bars[-1]["t"], snap.age, now):
             snap.problems.append(f"stale: last completed candle closed "
                                  f"{snap.age / 60:.0f} min ago")
     return snap
+
+
+def trading_now(asset, interval, now=None):
+    """Is the market open? A daily candle cannot show an unlisted holiday, so on
+    1d a market without a holiday list must also have a fresh hourly price."""
+    now = time.time() if now is None else now
+    st = market_hours.market_status(asset, now)
+    if not st["open"] or interval not in FOLLOW or st["holidays_known"]:
+        return st["open"]
+    return load(asset, FOLLOW[interval], 60, now, need=2).ok
 
 
 def load(asset, interval, limit=300, now=None, need=60):

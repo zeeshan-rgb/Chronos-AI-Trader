@@ -124,7 +124,7 @@ The candles, trades and record are on this computer only, in
 
 ### Longer candles (2026-12-23, 4h and 1d)
 
-`--intervals 4h,1d` works for studies only; live trading stops at 1h. Trades are
+`--intervals 4h,1d` works for studies. Live trading can use 1d since 2026-12-25, not 4h. Trades are
 held overnight and over weekends, and stocks are not closed before the market
 closes. Trades that last for days overlap, so whole weeks (4h) or four-week blocks
 (1d) are resampled together instead of days. `--workers 3` studies three markets at

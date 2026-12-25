@@ -43,6 +43,13 @@ class View:
         self.session = [x for x in b if x["t"] >= start]
 
 
+def expiry(asset, interval, bar_close):
+    """A setup lives for four candles; on 1d, four days that the market trades."""
+    if interval == "1d":
+        return market_hours.after_trading_days(asset, bar_close, TTL_BARS)
+    return bar_close + TTL_BARS * STEP[interval]
+
+
 def _vwap(bars):
     den = sum(x["v"] for x in bars)
     return sum((x["h"] + x["l"] + x["c"]) / 3 * x["v"] for x in bars) / den if den else None
@@ -167,7 +174,7 @@ def scan(asset, snap, micro=None):
     if not snap.ok:
         return []
     v = View(asset, snap)
-    step, price, prm = STEP[snap.interval], v.last["c"], v.reg["params"]
+    price, prm = v.last["c"], v.reg["params"]
     best = {}
     for name, d, level, why in _setups(v, micro):
         side = "BUY" if d == 1 else "SELL"
@@ -186,7 +193,7 @@ def scan(asset, snap, micro=None):
             trace_id=new_id("tr"), symbol=asset["symbol"], asset_type=asset["type"],
             interval=snap.interval, direction=side, strategy=name, entry=price,
             stop=stop, targets=targets, level=level, detected_at=snap.bar_close,
-            bar_time=snap.bar_close, expires_at=snap.bar_close + TTL_BARS * step,
+            bar_time=snap.bar_close, expires_at=expiry(asset, snap.interval, snap.bar_close),
             data_source=snap.source, simulated=snap.simulated, regime=v.reg["regime"],
             indicators={"rsi": _r(v.ind["rsi14"]), "adx": _r(v.adx), "atr": v.atr,
                         "ema20": v.e20, "ema50": v.e50, "volume_x": _r(v.vol_x),

@@ -184,6 +184,11 @@ class Pipeline:
             if h and h.interval != cand.interval:
                 htf = entry.higher_trend(h.bars) if h.ok else None
             plan = entry.evaluate(cand, snap, htf)
+            if plan.state == "confirmed" and cand.interval == "1d" \
+                    and not marketdata.trading_now(asset, "1d"):
+                # a day ends when the market is shut: confirm at the next open,
+                # on the price of that moment, or no order could follow
+                plan.state, plan.reason = "potential", "held; waiting for the market to open"
             self.store.put(plan, "entry", plan.state, cand.symbol, oid=f"entry:{cand.id}")
             if plan.state in ("expired", "invalidated"):
                 self._settle(cand, plan.state, plan.reason)
@@ -520,7 +525,7 @@ class Pipeline:
                 interval=iv, direction=b["side"], strategy="tradingview", entry=price,
                 stop=stop, targets=[target], level=price - d * 0.25 * abs(price - stop),
                 detected_at=time.time(), bar_time=snap.bar_close,
-                expires_at=snap.bar_close + scanner.TTL_BARS * STEP[iv],
+                expires_at=scanner.expiry(asset, iv, snap.bar_close),
                 data_source=snap.source, regime=v.reg["regime"],
                 indicators={"atr": v.atr}, reasons=["TradingView alert: "
                                                     + str(b.get("note") or "")[:120]],

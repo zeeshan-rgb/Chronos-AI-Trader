@@ -112,7 +112,7 @@ class SelectionIn(Body):
 
 class BacktestIn(Body):
     symbols: Optional[list[str]] = Field(None, max_length=100)
-    interval: Optional[Literal["1m", "2m", "5m", "10m", "15m", "30m", "1h"]] = None
+    interval: Optional[Literal["1m", "2m", "5m", "10m", "15m", "30m", "1h", "1d"]] = None
     apply_weights: bool = False
 
 
@@ -123,7 +123,7 @@ class WebhookIn(BaseModel):
     side: Literal["BUY", "SELL"]
     id: Optional[str] = Field(None, max_length=80)
     time: Optional[float | str] = None
-    interval: Optional[Literal["1m", "2m", "5m", "10m", "15m", "30m", "1h"]] = None
+    interval: Optional[Literal["1m", "2m", "5m", "10m", "15m", "30m", "1h", "1d"]] = None
     price: Optional[float] = Field(None, gt=0)
     stop: Optional[float] = Field(None, gt=0)
     target: Optional[float] = Field(None, gt=0)

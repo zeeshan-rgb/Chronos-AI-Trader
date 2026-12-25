@@ -20,14 +20,14 @@ from .. import indicators as ind, market_hours, strategies
 from . import entry as entry_mod, exits, scanner
 from .contracts import SimulationResult, new_id
 from .instruments import spec_for
-from .marketdata import REAL_SOURCES, STEP, Snapshot
+from .marketdata import OVERNIGHT, REAL_SOURCES, STEP, Snapshot
 
 WARMUP = 220
 MIN_TRADES = 30
 MIN_SESSIONS = 20
 MAX_RUNS = 50_000
 TARGET_GRID = (1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)     # in R
-SWING = {"4h", "1d"}           # trades that are held overnight and over weekends
+SWING = OVERNIGHT              # trades that are held overnight and over weekends
 SWING_GAP = 5 * 86400          # the next candle may be this far off (long weekend)
 
 ASSUMPTIONS = [
@@ -398,10 +398,11 @@ def _past_moves(asset, bars, step, now, horizon=None):
     """What the futures of a path simulation are drawn from: each candle as
     ratios to the close before it, overnight gaps left out."""
     moves, slots, days = [], {}, set()
+    swing = step >= STEP["4h"]           # held overnight: gaps are part of the risk
     for p, b in zip(bars, bars[1:]):
-        if b["t"] - p["t"] > 1.5 * step:
+        if b["t"] - p["t"] > (SWING_GAP if swing else 1.5 * step):
             continue
-        opened = market_hours.session_bounds(asset, b["t"])
+        opened = None if swing else market_hours.session_bounds(asset, b["t"])
         if opened:                       # time since the open, so daylight saving
             slots.setdefault(int(b["t"] - opened[0]) // step, []).append(len(moves))
         moves.append((b["o"] / p["c"], b["h"] / p["c"], b["l"] / p["c"], b["c"] / p["c"]))
@@ -410,7 +411,7 @@ def _past_moves(asset, bars, step, now, horizon=None):
     if len(days) < MIN_SESSIONS or len(moves) < 300:
         return out | {"bad": f"{len(days)} days of history; at least {MIN_SESSIONS} are needed"}
 
-    bounds = market_hours.session_bounds(asset, now)
+    bounds = None if swing else market_hours.session_bounds(asset, now)
     left = int((bounds[1] - now) // step) if bounds and now < bounds[1] else 10_000
     n = out["n"] = max(1, min(int(horizon or 48), left, 500))
     if bounds:
@@ -446,7 +447,8 @@ def compare_targets(asset, bars, interval, source, side, entry, stop, target, pa
     grid = [base] + [m for m in multiples if abs(m - base) > 0.1 and entry + d * m * risk > 0]
     targets = [entry + d * m * risk for m in grid]
     plans = [exits.build_plan("sim", asset, side, entry, stop, params, now, target=t,
-                              invalidation=invalidation).model_dump() for t in targets]
+                              invalidation=invalidation,
+                              flat=interval not in SWING).model_dump() for t in targets]
     atr, rnd = ind.atr(bars) or risk / 2, random.Random(seed)
     rs, hits = np.zeros((runs, len(grid))), [0] * len(grid)
     for run in range(runs):
@@ -517,7 +519,7 @@ def monte_carlo_path(asset, bars, interval, source, side, entry, stop, target, p
     if (target - fill) * d <= 0:
         raise ValueError("costs use up the whole target")
     plan = exits.build_plan(trace_id, asset, side, fill, stop, params, now,
-                            target=target).model_dump()
+                            target=target, flat=interval not in SWING).model_dump()
     atr = ind.atr(bars) or abs(entry - stop) / 2
     rs, first = [], {"target": 0, "stop": 0, "neither": 0}
     total = len(moves)

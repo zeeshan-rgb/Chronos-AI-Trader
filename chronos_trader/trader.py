@@ -205,6 +205,11 @@ class TradingEngine:
                      "and TP/SL now computed on {0} candles".format(interval))
         return True
 
+    @property
+    def follow(self):
+        """The candles that prices and open trades are followed on."""
+        return marketdata.FOLLOW.get(self.interval, self.interval)
+
     def act(self, kind, msg):
         """Record a live activity event (the bot narrating what it's doing)."""
         with self.lock:
@@ -402,7 +407,7 @@ class TradingEngine:
                                     "session": mh["session"],
                                 }
                         continue
-                    candles, source = feeds.get_candles(asset, self.interval, 60)
+                    candles, source = feeds.get_candles(asset, self.follow, 60)
                     fetched += 1
                     price = candles[-1]["c"]
                     prev = candles[-2]["c"] if len(candles) > 1 else price
@@ -451,24 +456,42 @@ class TradingEngine:
         """Apply the shared exit rules (core/exits.py) to every candle since the
         last look, so a stop touched between two looks is not missed."""
         from . import indicators as ind
-        step = marketdata.STEP[self.interval]
+        step, long = marketdata.STEP[self.follow], None
+        if self.follow != self.interval and any(
+                p["symbol"] == symbol for p in list(self.broker.positions.values())):
+            long = marketdata.load(asset_of(symbol), self.interval)
         with self.lock:
             self.broker.mark(symbol, price)
-            atr = ind.atr(candles) or price * 0.005
+            # the trailing distance and "setup broken" belong to the long candles;
+            # without good ones the stop stays where it is
+            atr = (ind.atr(long.bars) if long.ok else None) if long \
+                else ind.atr(candles) or price * 0.005
             changed = False
             for p in [p for p in self.broker.positions.values() if p["symbol"] == symbol]:
                 old_sl = p["sl"]
                 changed = True
                 for hi, lo, close, first, done, t in self._unseen(p, price, candles, step):
-                    fills = exits.step(p, hi, lo, close, atr, t, first, done)
+                    fills = exits.step(p, hi, lo, close, atr, t, first, done and not long)
                     if self._fill(p, fills):
                         break
                 else:
+                    if long and long.ok and self._broken(p, long, price):
+                        continue
                     if p["sl"] != old_sl and not p.pop("_told", False):
                         self.pipeline.on_moved(p, f"trail {p['sl']:.6g}", p["sl"])
                     self._council_exit(p, price)
             if changed:
                 self.pipeline.store.save_positions(self.broker.positions)
+
+    def _broken(self, p, long, price):
+        """Close when a long candle that ended after the entry closed beyond the
+        level that carried the setup."""
+        inv, d = (p.get("plan") or {}).get("invalidation"), 1 if p["side"] == "BUY" else -1
+        if not inv or long.bar_close <= p.get("opened", 0) \
+                or (long.bars[-1]["c"] - inv) * d >= 0:
+            return False
+        return self._fill(p, [{"price": price, "fraction": 1.0, "final": True,
+                               "reason": "Setup invalidated"}])
 
     def _unseen(self, p, price, candles, step):
         """(high, low, close, open, completed, time) for the part of each candle
@@ -951,7 +974,7 @@ class TradingEngine:
         p = self.broker.positions.get(pid)
         if not p:
             return None
-        candles, source = feeds.get_candles(asset_of(p["symbol"]), self.interval, 60)
+        candles, source = feeds.get_candles(asset_of(p["symbol"]), self.follow, 60)
         with self.lock:
             p = self.broker.positions.get(pid)
             if not p:

@@ -198,12 +198,11 @@ class Gateway:
             pa = asset_of(p["symbol"])
             if pa:
                 used += p["entry"] * p["qty"] * p.get("fx", 1.0) * spec_for(pa).margin_rate
-        from .. import market_hours
         return risk_mod.Context(
             capital=capital, equity=equity, day_pnl=day_week[0], week_pnl=day_week[1],
             loss_streak=e.loss_streak, positions=positions, data_ok=snap.ok,
             data_problems=snap.problems, killed=self.killed(),
-            market_open=market_hours.market_status(asset, now)["open"],
+            market_open=marketdata.trading_now(asset, snap.interval, now),
             cooldown_until=e.symbol_cooldown.get(asset["symbol"], 0.0),
             news_block=news_block(asset, now, config.RISK_LIMITS["news_blackout_min"]),
             used_margin=used, now=now), acct
@@ -328,6 +327,7 @@ class Gateway:
         try:
             plan = exits.build_plan(cand.trace_id, asset, cand.direction, price, stop, params,
                                     now, rule, target=target, invalidation=inv,
+                                    flat=cand.interval not in marketdata.OVERNIGHT,
                                     max_hold_sec=max_hold_min * 60 if max_hold_min else None)
         except ValueError as e:
             raise Refused(str(e).splitlines()[-1]) from None

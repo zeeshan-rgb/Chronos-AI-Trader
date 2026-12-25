@@ -5,6 +5,16 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-25
 
+- Bot TF 1d. Setups come from completed daily candles, one per trading date. Open trades are
+  followed on hourly candles, so a stop inside a day is seen when it happens. Shares are kept
+  overnight, a setup lives for four trading days, and it is confirmed only while its market is
+  open. Markets without a holiday list (all but US, India and crypto) also need a fresh hourly
+  price. Financing costs of trades held overnight are not counted in the paper results.
+- `python -m chronos_trader.fresh_start --interval 1d` starts the paper test over. Old results
+  move, whole, to `data_store/archive/`; nothing is deleted. Used on 2026-12-25: the 1h run
+  ended with 19 closed paper trades, a balance of $10,009.06 and 5 open trades at +$27.37.
+  The new test starts at $10,000 on 1d, with automatic targets from its first trade.
+
 - Targets from the Time Machine: for each confirmed setup it plays the trade out 2,000 times
   per target and picks the best one, or keeps the usual target when none is clearly better.
   `TARGETS=report` (default) only shows it, `auto` sets it on paper trades, `fixed` switches
