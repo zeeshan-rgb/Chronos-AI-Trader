@@ -58,7 +58,7 @@ class SimIn(Body):
 
 class StudyIn(Body):
     symbol: str
-    interval: Literal["5m", "15m", "30m", "1h", "1d"] = "15m"
+    interval: Literal["5m", "15m", "30m", "1h", "1d", "1w"] = "15m"
     bars: int = Field(2500, ge=500, le=5000)
     runs: int = Field(10_000, ge=1000, le=50_000)
     seed: int = Field(1, ge=0, le=2**31)

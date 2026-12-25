@@ -303,6 +303,7 @@ async function jpost(u,b){const r=await fetch(u,{method:'POST',headers:{'Content
 function toast(msg){const d=document.createElement('div');d.className='toastmsg';d.textContent=msg;
   $('toast').appendChild(d);setTimeout(()=>d.remove(),3500);}
 
+const tfName=iv=>({"1w":"1 week","1mo":"1 month"}[iv]||iv);
 let WATCH=[], INTERVALS=[], STATUS=null, SIGNALS=null, lastPx={};
 
 /* ================= chart grid ================= */
@@ -338,7 +339,7 @@ function buildGrid(n, saved){
     WATCH.forEach(a=>{const o=document.createElement('option');o.value=a.symbol;
       o.textContent=a.symbol;symSel.appendChild(o);});
     INTERVALS.forEach(iv=>{const o=document.createElement('option');o.value=iv;
-      o.textContent=iv;tfSel.appendChild(o);});
+      o.textContent=tfName(iv);tfSel.appendChild(o);});
     symSel.value=st.sym; tfSel.value=st.tf;
     const box=root.querySelector('.chartbox');
     const chart=LightweightCharts.createChart(box,{
@@ -733,7 +734,7 @@ function openViewer(sym){
   $('viewer').classList.add('on');
   /* timeframe buttons */
   $('v-tfs').innerHTML=INTERVALS.map(iv=>
-    `<button class="tfbtn ${iv===V.tf?'on':''}" onclick="viewerTf('${iv}')">${iv}</button>`).join('');
+    `<button class="tfbtn ${iv===V.tf?'on':''}" onclick="viewerTf('${iv}')">${tfName(iv)}</button>`).join('');
   if(!V.chart){
     const box=$('v-chart');
     V.chart=LightweightCharts.createChart(box,{
@@ -950,7 +951,7 @@ $('tradeCap').addEventListener('keydown',e=>{if(e.key==='Enter')setCapital();});
 (async function boot(){
   const w=await jget('/api/watchlist');
   WATCH=w.assets; INTERVALS=w.intervals;
-  INTERVALS.forEach(iv=>{const o=document.createElement('option');o.value=iv;o.textContent=iv;$('botTf').appendChild(o);});
+  INTERVALS.forEach(iv=>{const o=document.createElement('option');o.value=iv;o.textContent=tfName(iv);$('botTf').appendChild(o);});
   WATCH.forEach(a=>{const o=document.createElement('option');o.value=a.symbol;
     o.textContent=a.symbol;$('askSym').appendChild(o);});
   const saved=loadGrid();

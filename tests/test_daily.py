@@ -177,6 +177,81 @@ class Trades(unittest.TestCase):
         self.assertGreater(len(out["rows"]), 3)
 
 
+class WeeksAndMonths(unittest.TestCase):
+    def setUp(self):
+        self.e = reset()
+        feeds._long_cache.clear()
+
+    def test_weeks_start_on_monday_and_months_on_the_first(self):
+        rows = [{"t": ts("2026-11-27 00:00") + k * DAY, "o": k, "h": k + 1, "l": k - 1,
+                 "c": k + .5, "v": 1} for k in range(8)]            # Friday to Friday
+        w, m = feeds.group(rows, "1w"), feeds.group(rows, "1mo")
+        self.assertEqual([c["t"] for c in w], [ts("2026-11-23 00:00"), ts("2026-11-30 00:00")])
+        self.assertEqual([c["t"] for c in m], [ts("2026-11-01 00:00"), ts("2026-12-01 00:00")])
+        self.assertEqual(w[1], {"t": ts("2026-11-30 00:00"), "o": 3, "h": 8, "l": 2, "c": 7.5,
+                                "v": 5})
+
+    def test_a_close_outside_the_range_widens_it_and_nan_is_left_out(self):
+        row = {"t": ts("2026-12-21 00:00"), "o": 1, "h": 2, "l": 1, "c": 2.1, "v": 1}
+        out = feeds.group([row, dict(row, t=row["t"] + DAY, h=float("nan"))], "1w")
+        self.assertEqual([(c["h"], c["v"]) for c in out], [(2.1, 1)])
+
+    def long(self, iv, came="yahoo", src="yahoo"):
+        now = ts("2026-12-23 15:00")
+        old, new = (days("AAPL", "2026-12-22 00:00", n) for n in (900, 60))
+        new[-1]["c"], new[-1]["h"] = 150, 151
+        with mock.patch.object(feeds, "get_candles", return_value=(new, src)), \
+                mock.patch.object(feeds, "_history", return_value=(old, came)) as h:
+            got = feeds._long(asset_of("AAPL"), iv, 300)
+            feeds._long(asset_of("AAPL"), iv, 300)
+        self.assertEqual(h.call_count, 1)                    # kept for hours
+        return got, now
+
+    def test_history_and_the_newest_days_are_joined(self):
+        for iv, least in (("1w", 150), ("1mo", 40)):
+            feeds._long_cache.clear()
+            (rows, src), now = self.long(iv)
+            self.assertGreater(len(rows), least)
+            self.assertEqual((rows[-1]["c"], src), (150, "yahoo"))
+            self.assertEqual(len({r["t"] for r in rows}), len(rows))
+            s = md.build("AAPL", iv, rows, src, now, need=30)
+            self.assertTrue(s.ok, s.problems)
+            self.assertEqual(s.price, 150)
+            self.assertLessEqual(s.bar_close, now)           # the running one is not used
+
+    def test_two_providers_are_never_mixed(self):
+        (rows, _), _ = self.long("1w", came="binance", src="kraken")
+        self.assertLess(len(rows), 15)
+        feeds._long_cache.clear()
+        (rows, _), _ = self.long("1w", came="binance.vision", src="binance")
+        self.assertGreater(len(rows), 150)
+
+    def test_old_weeks_are_stale(self):
+        rows = feeds.group(days("AAPL", "2026-12-04 00:00", 500), "1w")
+        at = lambda when: md.build("AAPL", "1w", rows, "yahoo", ts(when)).ok
+        self.assertTrue(at("2026-12-11 15:00"))
+        self.assertFalse(at("2026-12-23 15:00"))
+
+    def test_an_order_needs_an_open_market_with_fresh_prices(self):
+        now = ts("2026-12-22 15:30")
+        for last, says in ((now - 40 * 3600, False), (now, True)):
+            MARKET.set("AAPL", walk(100, 60, "1h", now=last), "1h")
+            self.assertEqual(md.trading_now(asset_of("AAPL"), "1w", now), says)
+
+    def test_one_setup_per_candle_even_days_later(self):
+        pipe = self.e.pipeline
+        a = candidate(self.e, interval="1w", bar_time=1000.0, status="invalidated")
+        b = a.model_copy(update={"id": "cand_b", "status": "potential"})
+        self.assertFalse(pipe.add(b)[1])
+        self.assertTrue(pipe.add(b.model_copy(update={"bar_time": 1000.0 + 7 * DAY}))[1])
+
+    def test_the_bot_can_be_set_to_them(self):
+        for iv in feeds.LONG:
+            self.assertTrue(self.e.set_interval(iv))
+            self.assertEqual(self.e.follow, "1h")
+        self.assertFalse(self.e.set_interval("1M"))
+
+
 class Fresh(unittest.TestCase):
     def setUp(self):
         self.e = reset()

@@ -15,6 +15,7 @@ import random
 import time
 import threading
 import zlib
+from datetime import datetime, timezone
 
 from dataclasses import dataclass
 from typing import Callable
@@ -27,6 +28,7 @@ UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) ChronosTrader/1.0"}
 TIMEOUT = 6
 
 _cache = {}          # symbol -> (ts, candles, source)
+_long_cache = {}
 _cache_lock = threading.Lock()
 from . import config as _cfg
 HISTORY_TTL = 600                    # seconds a long history is used again
@@ -37,7 +39,10 @@ CACHE_TTL = _cfg.PERF["cache_ttl"]   # perf-mode dependent feed cache
 #  native: 1m 5m 15m 30m 1h    resampled: 2m (2x1m), 10m (2x5m)
 # --------------------------------------------------------------------------- #
 RESAMPLE = {"2m": ("1m", 2), "10m": ("5m", 2)}
-VALID_INTERVALS = ["1m", "2m", "5m", "10m", "15m", "30m", "1h", "1d"]
+VALID_INTERVALS = ["1m", "2m", "5m", "10m", "15m", "30m", "1h", "1d", "1w", "1mo"]
+# built from daily candles; "1mo" because "1m" is a minute
+LONG = ("1w", "1mo")
+LONG_TTL = 6 * 3600                  # seconds the finished weeks and months are kept
 
 
 def daily(rows):
@@ -344,9 +349,59 @@ def _ask(p, asset, interval, limit):
 #  Public API
 # --------------------------------------------------------------------------- #
 
+def group(days, interval):
+    """Weeks (from Monday) or calendar months out of daily candles, stamped
+    midnight UTC of their first day."""
+    out = []
+    for c in days:
+        if not all(math.isfinite(c[k]) for k in ("o", "h", "l", "c", "v")):
+            continue
+        if interval == "1w":
+            t = c["t"] - (c["t"] - 4 * 86400) % (7 * 86400)       # 1970-01-05 was a Monday
+        else:
+            t = datetime.fromtimestamp(c["t"], timezone.utc).replace(
+                day=1, hour=0, minute=0, second=0).timestamp()
+        # the open and close were traded, so they belong inside the range
+        h, l = max(c["h"], c["o"], c["c"]), min(c["l"], c["o"], c["c"])
+        if out and out[-1]["t"] == t:
+            b = out[-1]
+            b["h"], b["l"], b["c"] = max(b["h"], h), min(b["l"], l), c["c"]
+            b["v"] += c["v"]
+        else:
+            out.append({"t": t, "o": c["o"], "h": h, "l": l, "c": c["c"], "v": c["v"]})
+    return out
+
+
+def _long(asset, interval, limit):
+    """(weeks or months, source): ten years kept for hours, plus the newest days."""
+    recent, src = get_candles(asset, "1d", 60)
+    new = group(recent, interval)
+    if src == "SIMULATED":
+        return new[-limit:], src
+    key = f"long:{asset['symbol']}:{interval}"
+    with _cache_lock:
+        old = _long_cache.get(key)
+    if not old or time.time() - old[0] >= LONG_TTL:
+        rows, came = _history(asset, "1d", 3650)
+        rows = daily(rows)
+        # one download serves both; the first week or month began before the data did
+        made = {iv: (time.time(), group(rows, iv)[1:], came) for iv in LONG}
+        old = made[interval]
+        if rows:
+            with _cache_lock:
+                _long_cache.update({f"long:{asset['symbol']}:{iv}": v for iv, v in made.items()})
+    if old[2].split(".")[0] != src.split(".")[0]:       # never mix two providers
+        return new[1:][-limit:], src
+    # the first group of the newest days may be cut off, so the old one counts
+    out = [b for b in old[1] if len(new) < 2 or b["t"] < new[1]["t"]] + new[1:]
+    return [dict(b) for b in out[-limit:]], src
+
+
 def get_candles(asset, interval="5m", limit=200):
     """Returns (candles, source_name). Never raises.
-    Supports 1m 2m 5m 10m 15m 30m 1h 1d (2m/10m are resampled)."""
+    Supports 1m 2m 5m 10m 15m 30m 1h 1d 1w 1mo (2m/10m are resampled)."""
+    if interval in LONG:
+        return _long(asset, interval, limit)
     if interval in RESAMPLE:
         base, k = RESAMPLE[interval]
         candles, src = get_candles(asset, base, limit * k + k)
@@ -388,11 +443,28 @@ def get_history(asset, interval="5m", bars=3000):
         base, k = RESAMPLE[interval]
         c, src = get_history(asset, base, bars * k)
         return _resample(c, k, _IV_SEC[base])[-bars:], src
+    if interval in LONG:
+        out, src = _long(asset, interval, bars)
+        return ([], "no real history available") if src == "SIMULATED" else (out, src)
     key = f"hist:{asset['symbol']}:{interval}:{bars}"
     with _cache_lock:
         hit = _cache.get(key)
         if hit and time.time() - hit[0] < HISTORY_TTL:
             return [dict(c) for c in hit[1]], hit[2]
+    out, src = _history(asset, interval, bars)
+    if interval == "1d":
+        out = daily(out)
+    if not out:                       # other exchanges give one page only
+        out, src = get_candles(asset, interval, min(bars, 300))
+        if src == "SIMULATED":
+            return [], "no real history available"
+    out = out[-bars:]
+    _remember(key, out, src)
+    return [dict(c) for c in out], src
+
+
+def _history(asset, interval, bars):
+    """A long history straight from the source, or ([], "none")."""
     out, src = [], "none"
     if asset["type"] == "crypto":
         for name, host in (("binance", "https://api.binance.com"),
@@ -412,15 +484,7 @@ def get_history(asset, interval="5m", bars=3000):
             src = "yahoo"
         except Exception:
             pass
-    if interval == "1d":
-        out = daily(out)
-    if not out:                       # other exchanges give one page only
-        out, src = get_candles(asset, interval, min(bars, 300))
-        if src == "SIMULATED":
-            return [], "no real history available"
-    out = out[-bars:]
-    _remember(key, out, src)
-    return [dict(c) for c in out], src
+    return out, src
 
 
 def get_price(asset):

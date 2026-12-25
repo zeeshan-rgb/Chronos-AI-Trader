@@ -15,11 +15,13 @@ from .instruments import asset_of
 
 STEP = {"1m": 60, "2m": 120, "5m": 300, "10m": 600, "15m": 900, "30m": 1800,
         "1h": 3600,
-        "4h": 14400, "1d": 86400}      # 4h is for studies only
-OVERNIGHT = {"4h", "1d"}       # trades on these are held past the market's close
+        "4h": 14400, "1d": 86400,       # 4h is for studies only
+        # the longest month, so a month never counts as finished too early
+        "1w": 7 * 86400, "1mo": 31 * 86400}
+OVERNIGHT = {"4h", "1d", *feeds.LONG}       # trades on these are held past the market's close
 # Prices of open trades are followed on these candles instead, so that a stop
 # inside a long candle is seen when it happens
-FOLLOW = {"1d": "1h"}
+FOLLOW = {"1d": "1h", "1w": "1h", "1mo": "1h"}
 # sources known to serve the requested intraday timeframe
 REAL_SOURCES = {"binance", "binance.vision", "okx", "kraken", "coinbase", "yahoo"}
 
@@ -61,6 +63,8 @@ def max_age(interval):
 
 
 def _stale(symbol, interval, bar_t, age, now):
+    if interval in feeds.LONG:       # one candle is always running
+        return age > STEP[interval] + 86400
     if interval != "1d":
         return age > max_age(interval)
     asset = asset_of(symbol)
@@ -93,10 +97,12 @@ def build(symbol, interval, candles, source, now=None, need=60):
     snap.price = float(rows[-1]["c"])
     if not snap.simulated:
         # drop off-grid rows (a live tick posing as a candle)
-        grid = Counter(int(r["t"]) % step for r in rows).most_common(1)[0][0]
-        rows = [r for r in rows if int(r["t"]) % step == grid]
+        if interval != "1mo":           # months differ in length
+            grid = Counter(int(r["t"]) % step for r in rows).most_common(1)[0][0]
+            rows = [r for r in rows if int(r["t"]) % step == grid]
         gaps = sorted(b["t"] - a["t"] for a, b in zip(rows, rows[1:]))
-        if gaps and gaps[len(gaps) // 2] != step:
+        if gaps and gaps[len(gaps) // 2] not in (
+                [d * 86400 for d in (28, 29, 30, 31)] if interval == "1mo" else [step]):
             snap.problems.append(
                 f"wrong timeframe: candles are {gaps[len(gaps) // 2] / 60:g} min "
                 f"apart, wanted {step / 60:g}")
@@ -116,10 +122,12 @@ def build(symbol, interval, candles, source, now=None, need=60):
 
 def trading_now(asset, interval, now=None):
     """Is the market open? A daily candle cannot show an unlisted holiday, so on
-    1d a market without a holiday list must also have a fresh hourly price."""
+    1d a market without a holiday list must also have a fresh hourly price. On
+    longer candles every market must."""
     now = time.time() if now is None else now
     st = market_hours.market_status(asset, now)
-    if not st["open"] or interval not in FOLLOW or st["holidays_known"]:
+    if not st["open"] or interval not in FOLLOW \
+            or (st["holidays_known"] and interval not in feeds.LONG):
         return st["open"]
     return load(asset, FOLLOW[interval], 60, now, need=2).ok
 

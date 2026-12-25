@@ -214,7 +214,7 @@ def find_trades(asset, bars, interval, source, progress=None):
             plan = entry_mod.evaluate(c, snap, None, now)
             if plan.state == "confirmed":
                 # the next candle must belong to the same session
-                if bars[i + 1]["t"] - bars[i]["t"] <= (SWING_GAP if swing else 2 * step):
+                if bars[i + 1]["t"] - bars[i]["t"] <= (max(SWING_GAP, step) if swing else 2 * step):
                     t = simulate_trade(asset, bars, i + 1, c.direction, c.stop,
                                        c.targets[-1], _params(c), spec, step,
                                        c.invalidation, flat=not swing)
@@ -400,7 +400,7 @@ def _past_moves(asset, bars, step, now, horizon=None):
     moves, slots, days = [], {}, set()
     swing = step >= STEP["4h"]           # held overnight: gaps are part of the risk
     for p, b in zip(bars, bars[1:]):
-        if b["t"] - p["t"] > (SWING_GAP if swing else 1.5 * step):
+        if b["t"] - p["t"] > (max(SWING_GAP, step) if swing else 1.5 * step):
             continue
         opened = None if swing else market_hours.session_bounds(asset, b["t"])
         if opened:                       # time since the open, so daylight saving
@@ -409,7 +409,8 @@ def _past_moves(asset, bars, step, now, horizon=None):
         days.add(int(b["t"]) // 86400)
     out = {"moves": moves, "pools": None, "n": 0, "days": len(days), "bad": ""}
     if len(days) < MIN_SESSIONS or len(moves) < 300:
-        return out | {"bad": f"{len(days)} days of history; at least {MIN_SESSIONS} are needed"}
+        return out | {"bad": f"{len(moves)} candles on {len(days)} days of history; at least "
+                             f"300 and {MIN_SESSIONS} are needed"}
 
     bounds = None if swing else market_hours.session_bounds(asset, now)
     left = int((bounds[1] - now) // step) if bounds and now < bounds[1] else 10_000

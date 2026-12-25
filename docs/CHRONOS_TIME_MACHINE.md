@@ -149,6 +149,18 @@ from 1d because the internet connection failed for a moment. Not repeated yet.
   today, so this is not evidence for the setups.
 - Overnight fees and dividends are left out. Fees would make results worse.
 
+### Weeks and months (2026-12-26)
+
+Both are built from daily candles: weeks from Monday, calendar months from the 1st.
+
+- **1w:** experiment `exp_e867f5b36f0c4fd3`, seed 1, about ten years on 36 markets.
+  1,296 trades, average -0.00R after costs (95% -0.05 to +0.04), costs 0.01R. None of
+  the 10 setups passed. Break-even, like 1d, from far fewer trades.
+- **1mo:** not tested and it cannot be, so far: ten years are 120 candles and a replay
+  needs more. The target check also needs 300 candles, so monthly trades keep the
+  usual target. Nothing is known about whether monthly trading works.
+- Overnight fees are left out, and they weigh more the longer a trade is held.
+
 ## Does moving the target help? (2026-12-25)
 
 The 19,465 trades of the 1h study (39 markets) were replayed from the saved candles

@@ -3,6 +3,13 @@
 Newest first. Commits are on `main` at
 https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
+## 2026-12-26
+
+- Bot TF 1 week and 1 month, also on the charts. Setups come from finished weeks or
+  months, open trades are followed on hourly candles, and an order needs an open market
+  with a fresh hourly price. The running paper test stays on 1d. 1w broke even in the
+  study and 1mo could not be tested: see CHRONOS_TIME_MACHINE.md.
+
 ## 2026-12-25
 
 - Bot TF 1d. Setups come from completed daily candles, one per trading date. Open trades are

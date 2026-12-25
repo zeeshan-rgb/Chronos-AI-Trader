@@ -331,7 +331,7 @@ const S = {
     top: () => h`<h2>Time Machine</h2><p>Replays the scanner and the live exit rules on past candles with costs,
       then checks them on data the choice did not see. Past results do not promise future ones.</p>
       <div class="row"><label>Market<select id="t-s">${symbols()}</select></label>
-      <label>Timeframe<select id="t-i"><option>5m</option><option selected>15m</option><option>30m</option><option>1h</option><option>1d</option></select></label>
+      <label>Timeframe<select id="t-i"><option>5m</option><option selected>15m</option><option>30m</option><option>1h</option><option>1d</option><option value="1w">1 week</option></select></label>
       <label>Candles<input id="t-b" type="number" value="2500" min="500" max="5000"></label>
       <label>Runs<input id="t-n" type="number" value="10000" min="1000" max="50000"></label>
       <label>Seed<input id="t-seed" type="number" value="1" min="0"></label>

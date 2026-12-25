@@ -145,7 +145,7 @@ def _llm_vote(js):
 
 
 HTF_MAP = {"1m": "15m", "2m": "15m", "5m": "30m", "10m": "1h",
-           "15m": "1h", "30m": "1h", "1h": "1h", "1d": "1d"}
+           "15m": "1h", "30m": "1h", "1h": "1h", "1d": "1d", "1w": "1w", "1mo": "1mo"}
 
 
 def _htf_bias(asset, interval):

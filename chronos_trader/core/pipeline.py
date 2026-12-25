@@ -8,7 +8,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .. import config, council, india, market_hours, news
+from .. import config, council, feeds, india, market_hours, news
 from . import decline, entry, health, marketdata, scanner, skeptic, timemachine as tm
 from .alerts import Alerts
 from .contracts import TargetCheck, TradeCandidate, TradePerformance, new_id
@@ -76,6 +76,18 @@ class Pipeline:
     def _save(self, c):
         self.store.put(c, "candidate", c.status, c.symbol)
 
+    def _seen(self, cand):
+        """Was there already a setup on this candle? A claim is forgotten after a
+        day, but the same week or month is scanned for much longer."""
+        with self.store.read() as c:
+            return c.execute(
+                "SELECT 1 FROM objects WHERE kind='candidate' AND symbol=? AND "
+                "json_extract(body,'$.interval')=? AND json_extract(body,'$.direction')=? AND "
+                "json_extract(body,'$.strategy')!='council' AND "
+                "abs(json_extract(body,'$.bar_time')-?)<1",
+                (cand.symbol, cand.interval, cand.direction, cand.bar_time)).fetchone() \
+                is not None and cand.strategy != "council"
+
     def add(self, cand, note=""):
         """Store a new candidate unless the same idea is already being followed."""
         with self.lock:
@@ -84,6 +96,8 @@ class Pipeline:
                         cand.symbol, cand.direction, cand.interval) \
                         and (a.strategy == "council") == (cand.strategy == "council"):
                     return a, False
+            if cand.interval in feeds.LONG and self._seen(cand):
+                return cand, False
             if not self.store.claim(f"cand:{cand.symbol}:{cand.interval}:{cand.direction}:"
                                     f"{cand.strategy}:{cand.bar_time:.0f}"):
                 return cand, False
@@ -184,9 +198,9 @@ class Pipeline:
             if h and h.interval != cand.interval:
                 htf = entry.higher_trend(h.bars) if h.ok else None
             plan = entry.evaluate(cand, snap, htf)
-            if plan.state == "confirmed" and cand.interval == "1d" \
-                    and not marketdata.trading_now(asset, "1d"):
-                # a day ends when the market is shut: confirm at the next open,
+            if plan.state == "confirmed" and cand.interval in marketdata.OVERNIGHT \
+                    and not marketdata.trading_now(asset, cand.interval):
+                # a day, week or month ends when the market is shut: confirm at the next open,
                 # on the price of that moment, or no order could follow
                 plan.state, plan.reason = "potential", "held; waiting for the market to open"
             self.store.put(plan, "entry", plan.state, cand.symbol, oid=f"entry:{cand.id}")

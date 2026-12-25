@@ -196,9 +196,9 @@ class LongCandles(unittest.TestCase):
             self.assertEqual(len(research._fetch(asset_of("AAPL"), "1d", 50)[0]), 5)
         self.assertEqual(y.call_args.args[1:], ("1d", 50, "10y"))
 
-    def test_live_trading_can_use_1d_but_not_4h(self):
+    def test_live_trading_can_use_1d_and_longer_but_not_4h(self):
         from chronos_trader import feeds
-        self.assertEqual(tm.SWING & set(feeds.VALID_INTERVALS), {"1d"})
+        self.assertEqual(tm.SWING & set(feeds.VALID_INTERVALS), {"1d", "1w", "1mo"})
 
 
 class Migration(unittest.TestCase):

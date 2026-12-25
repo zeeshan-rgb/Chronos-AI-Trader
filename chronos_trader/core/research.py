@@ -70,7 +70,7 @@ PASS_MARKS = {
 
 # Trades that overlap are not separate evidence, so whole blocks of days are
 # resampled together. Longer candles mean longer trades and longer blocks.
-BLOCK_DAYS = {"4h": 7, "1d": 28}
+BLOCK_DAYS = {"4h": 7, "1d": 28, "1w": 84, "1mo": 364}
 
 # Close to the 2026-12-22 study (8 crypto, 10 forex, 12 stocks, 3 funds,
 # 3 indices, 3 futures). That run's exact list was not saved; this one is.
@@ -255,7 +255,7 @@ def _long_history(asset, interval, bars):
 
 def _fetch(asset, interval, bars):
     from .. import feeds
-    rows, source = (_long_history if interval in tm.SWING else feeds.get_history)(
+    rows, source = (_long_history if interval in ("4h", "1d") else feeds.get_history)(
         asset, interval, bars)
     if interval in tm.SWING:        # as the live scanner does with damaged candles
         rows = [b for b in rows if _sound(b)]
