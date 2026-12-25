@@ -78,6 +78,14 @@ SIMILAR_TRADES = os.getenv("SIMILAR_TRADES", "report").strip().lower()
 if SIMILAR_TRADES not in ("off", "report", "block"):
     SIMILAR_TRADES = "report"
 
+# The target of a PAPER trade (core/timemachine.py, compare_targets):
+#   report = the Time Machine writes down which target it would pick (default)
+#   auto   = it sets that target        fixed = do not look
+# The stop, the size and every risk rule stay as they are in all three.
+TARGETS = os.getenv("TARGETS", "report").strip().lower()
+if TARGETS not in ("fixed", "report", "auto"):
+    TARGETS = "report"
+
 # The skeptic (core/skeptic.py) lists reasons against each trade:
 #   report = write them down, change nothing (default)
 #   veto   = also stop AUTOMATIC trades it refuses        off = do not look

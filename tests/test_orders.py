@@ -323,6 +323,63 @@ class Gateway(unittest.TestCase):
         self.assertAlmostEqual((i["targets"][0] - i["price"]) / (i["price"] - i["stop"]), 3, 6)
         self.assertEqual(t["plan"]["max_hold_sec"], 1800)
 
+    def choose(self, best=3.0, mode="auto"):
+        """The Time Machine says `best`; returns how often it was asked."""
+        from unittest import mock
+        from chronos_trader.core import timemachine as tm
+        self.addCleanup(setattr, config, "TARGETS", config.TARGETS)
+        config.TARGETS = mode
+        said = {"status": "ok", "today": 2.0, "best": best, "why": "test", "rows": [],
+                "runs": 1, "seed": 1, "days": 30, "candles": 48}
+        m = mock.patch.object(tm, "compare_targets", return_value=said)
+        self.addCleanup(m.stop)
+        return m.start()
+
+    def test_auto_target_moves_the_target_and_nothing_else(self):
+        self.choose(mode="report")
+        old = self.p.prepare(candidate(self.e).id)
+        config.TARGETS = "auto"
+        new = self.p.prepare(candidate(self.e).id)
+        rr = lambda t: (t["plan"]["target"] - t["plan"]["entry"]) / (t["plan"]["entry"] - t["plan"]["stop"])
+        self.assertAlmostEqual(rr(new), 3, 6)
+        self.assertLess(rr(old), 2.01)
+        self.assertIsNone(old["target_check"])
+        self.assertTrue(new["target_check"]["changed"])
+        same = lambda t: {k: v for k, v in t["plan"].items() if k not in ("target", "trace_id", "created")}
+        self.assertEqual(same(old), same(new))                    # the stop above all
+        self.assertEqual(old["size"]["qty"], new["size"]["qty"])
+        r = self.p.approve(new["id"], new["fingerprint"])
+        p = self.e.broker.positions[r["position_id"]]
+        self.assertEqual((p["tp"], p["sl"]), (new["plan"]["target"], old["plan"]["stop"]))
+
+    def test_your_own_target_beats_the_time_machine(self):
+        asked = self.choose()
+        t = self.p.prepare(candidate(self.e).id, target_r=2.5)
+        self.assertAlmostEqual((t["plan"]["target"] - t["plan"]["entry"])
+                               / (t["plan"]["entry"] - t["plan"]["stop"]), 2.5, 6)
+        asked.assert_not_called()
+
+    def test_auto_target_cannot_rescue_a_refused_trade(self):
+        self.choose(best=5.0)
+        t = self.p.prepare(candidate(self.e, rr=0.8).id)
+        self.assertEqual(t["state"], "blocked")
+        self.assertIn("reward to risk", t["reason"])
+
+    def test_a_failed_target_check_keeps_the_usual_target(self):
+        self.choose().side_effect = RuntimeError("boom")
+        c = candidate(self.e)
+        t = self.p.prepare(c.id)
+        self.assertEqual((t["state"], t["plan"]["target"]), ("awaiting_approval", c.targets[-1]))
+        self.assertEqual(t["target_check"]["status"], "error")
+
+    def test_target_is_worked_out_once_per_version_of_a_setup(self):
+        asked, c = self.choose(), candidate(self.e)
+        self.p.target_for(c), self.p.target_for(c)
+        self.assertEqual(asked.call_count, 1)
+        c.stop -= 0.1
+        self.p.target_for(c)
+        self.assertEqual(asked.call_count, 2)
+
     def test_declined_setup_can_be_prepared_again(self):
         c = candidate(self.e)
         t = self.p.prepare(c.id)

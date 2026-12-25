@@ -26,6 +26,7 @@ WARMUP = 220
 MIN_TRADES = 30
 MIN_SESSIONS = 20
 MAX_RUNS = 50_000
+TARGET_GRID = (1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)     # in R
 SWING = {"4h", "1d"}           # trades that are held overnight and over weekends
 SWING_GAP = 5 * 86400          # the next candle may be this far off (long weekend)
 
@@ -393,6 +394,100 @@ def monte_carlo_trades(rs, runs=10_000, seed=1, risk_pct=1.0, horizon=None,
         warnings=["the results drawn from have a negative average"] if np.mean(rs) < 0 else [])
 
 
+def _past_moves(asset, bars, step, now, horizon=None):
+    """What the futures of a path simulation are drawn from: each candle as
+    ratios to the close before it, overnight gaps left out."""
+    moves, slots, days = [], {}, set()
+    for p, b in zip(bars, bars[1:]):
+        if b["t"] - p["t"] > 1.5 * step:
+            continue
+        opened = market_hours.session_bounds(asset, b["t"])
+        if opened:                       # time since the open, so daylight saving
+            slots.setdefault(int(b["t"] - opened[0]) // step, []).append(len(moves))
+        moves.append((b["o"] / p["c"], b["h"] / p["c"], b["l"] / p["c"], b["c"] / p["c"]))
+        days.add(int(b["t"]) // 86400)
+    out = {"moves": moves, "pools": None, "n": 0, "days": len(days), "bad": ""}
+    if len(days) < MIN_SESSIONS or len(moves) < 300:
+        return out | {"bad": f"{len(days)} days of history; at least {MIN_SESSIONS} are needed"}
+
+    bounds = market_hours.session_bounds(asset, now)
+    left = int((bounds[1] - now) // step) if bounds and now < bounds[1] else 10_000
+    n = out["n"] = max(1, min(int(horizon or 48), left, 500))
+    if bounds:
+        start = int(now - bounds[0]) // step
+        pools = out["pools"] = [[x for q in range(-2, 3) for x in slots.get(start + k + q, [])]
+                                for k in range(n)]
+        if min(map(len, pools)) < 20:
+            return out | {"bad": "too few past candles for this time of day"}
+    return out
+
+
+def compare_targets(asset, bars, interval, source, side, entry, stop, target, params, now,
+                    multiples=TARGET_GRID, runs=1000, seed=1, invalidation=None):
+    """The same futures played out once per target; only the target differs.
+
+    `entry` is the fill, costs in. The highest average after costs is chosen,
+    but today's target stays unless the other one wins by more than chance
+    (two standard errors, both measured on the same futures).
+    """
+    step, spec, d = STEP[interval], spec_for(asset), 1 if side == "BUY" else -1
+    risk = abs(entry - stop)
+    if (entry - stop) * d <= 0 or (target - entry) * d <= 0:
+        raise ValueError("the stop and target must be on opposite sides of the entry")
+    base = round(abs(target - entry) / risk, 4)
+    out = {"status": "insufficient_data", "today": base, "best": base, "why": "", "rows": [],
+           "runs": 0, "seed": seed}
+    if source not in REAL_SOURCES:
+        return out | {"why": f"needs real history (source: {source})"}
+    past = _past_moves(asset, bars, step, now)
+    if past["bad"]:
+        return out | {"why": past["bad"]}
+    moves, pools, n = past["moves"], past["pools"], past["n"]
+    grid = [base] + [m for m in multiples if abs(m - base) > 0.1 and entry + d * m * risk > 0]
+    targets = [entry + d * m * risk for m in grid]
+    plans = [exits.build_plan("sim", asset, side, entry, stop, params, now, target=t,
+                              invalidation=invalidation).model_dump() for t in targets]
+    atr, rnd = ind.atr(bars) or risk / 2, random.Random(seed)
+    rs, hits = np.zeros((runs, len(grid))), [0] * len(grid)
+    for run in range(runs):
+        px, off, block = entry, 12, 0
+        play = {q: (exits.new_state(side, entry, stop, t, plans[q], now), [1.0], [])
+                for q, t in enumerate(targets)}
+        for k in range(n):
+            if pools:
+                o, h, l, c = moves[rnd.choice(pools[k])]
+            else:
+                if off == 12:
+                    block, off = rnd.randrange(len(moves) - 12), 0
+                o, h, l, c = moves[block + off]
+                off += 1
+            o, h, l, c = px * o, px * h, px * l, px * c
+            for q, (state, left, fills) in list(play.items()):
+                for f in exits.step(state, h, l, c, atr, now + (k + 1) * step, o, True):
+                    part = left[0] * f["fraction"]
+                    fills.append((f["price"], part, is_market_exit(f["reason"])))
+                    left[0] -= part
+                    if f["final"]:
+                        hits[q] += f["reason"] == "TP hit"
+                        rs[run, q] = trade_r(side, entry, stop, fills, spec)
+                        play.pop(q, None)
+            px = c
+            if not play:
+                break
+        for q, (state, left, fills) in play.items():
+            rs[run, q] = trade_r(side, entry, stop, fills + [(px, left[0], True)], spec)
+    gain = rs - rs[:, :1]
+    err = gain.std(axis=0) / math.sqrt(runs)
+    rows = [{"r": m, "average": round(float(rs[:, q].mean()), 4), "reached": round(hits[q] / runs, 4),
+             "gain": round(float(gain[:, q].mean()), 4), "clear": bool(
+                 gain[:, q].mean() > 2 * err[q])} for q, m in enumerate(grid)]
+    better = max((r for r in rows if r["clear"]), key=lambda r: r["average"], default=None)
+    return out | {"status": "ok", "runs": runs, "rows": sorted(rows, key=lambda r: r["r"]),
+                  "days": past["days"], "candles": n, "best": better["r"] if better else base,
+                  "why": f"{better['gain']:+.3f}R a trade more than {base:g}R in the simulation"
+                  if better else "no other target was clearly better"}
+
+
 def monte_carlo_path(asset, bars, interval, source, side, entry, stop, target, params,
                      now, runs=10_000, seed=1, horizon=None, qty=None, trace_id=None):
     """Thousands of possible futures for one plan, built from past candles.
@@ -412,36 +507,10 @@ def monte_carlo_path(asset, bars, interval, source, side, entry, stop, target, p
     if (entry - stop) * d <= 0 or (target - entry) * d <= 0:
         raise ValueError("the stop and target must be on opposite sides of the entry")
 
-    # each candle as ratios to the close before it; overnight gaps left out
-    moves, slots, days = [], {}, set()
-    for p, b in zip(bars, bars[1:]):
-        if b["t"] - p["t"] > 1.5 * step:
-            continue
-        opened = market_hours.session_bounds(asset, b["t"])
-        if opened:                       # time since the open, so daylight saving
-            slots.setdefault(int(b["t"] - opened[0]) // step, []).append(len(moves))
-        moves.append((b["o"] / p["c"], b["h"] / p["c"], b["l"] / p["c"], b["c"] / p["c"]))
-        days.add(int(b["t"]) // 86400)
-    if len(days) < MIN_SESSIONS or len(moves) < 300:
-        return SimulationResult(status="insufficient_data", warnings=[
-            f"{len(days)} days of history; at least {MIN_SESSIONS} are needed"], **base)
-
-    bounds = market_hours.session_bounds(asset, now)
-    if bounds and now < bounds[1]:
-        left = int((bounds[1] - now) // step)
-    else:
-        left = 10_000
-    n = max(1, min(int(horizon or 48), left, 500))
-    start_slot = int(now - bounds[0]) // step if bounds else 0
-    pools = None
-    if bounds:
-        pools = []
-        for k in range(n):
-            pool = [x for q in range(-2, 3) for x in slots.get(start_slot + k + q, [])]
-            if len(pool) < 20:
-                return SimulationResult(status="insufficient_data", warnings=[
-                    "too few past candles for this time of day"], **base)
-            pools.append(pool)
+    past = _past_moves(asset, bars, step, now, horizon)
+    if past["bad"]:
+        return SimulationResult(status="insufficient_data", warnings=[past["bad"]], **base)
+    moves, pools, n, days = past["moves"], past["pools"], past["n"], past["days"]
 
     rnd = random.Random(seed)
     fill = spec.fill_price(entry, d == 1)
@@ -490,7 +559,7 @@ def monte_carlo_path(asset, bars, interval, source, side, entry, stop, target, p
     m.update(first_touch={k: round(v / runs, 4) for k, v in first.items()},
              horizon_candles=n, reward_risk=round(rr, 3), cost_r=round(cost_r, 4),
              break_even_target_share=round((1 + cost_r) / (1 + rr), 4),
-             days_of_history=len(days))
+             days_of_history=days)
     warn = []
     if m["expectancy_r"] <= 0:
         warn.append("after costs the average simulated result is not positive")

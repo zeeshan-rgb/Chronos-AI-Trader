@@ -180,6 +180,13 @@ function simResult(s) {
     <details><summary>Assumptions</summary>${list(s.assumptions)}</details>`;
 }
 
+const targetNote = (t, mode) => !t ? '' : t.status !== 'ok' ? h`<div class="meta">Time Machine and the target: no choice, ${t.why}. The usual target stays.</div>`
+  : h`<details><summary>Time Machine and the target: ${t.best === t.today ? h`keeps ${num(t.today)}R` : h`<b>${num(t.best)}R</b> instead of ${num(t.today)}R`}
+    ${t.best === t.today ? '' : mode === 'auto' ? tag('used for paper trades', 'info') : tag('report only', 'amber')}</summary>
+    ${table(t.rows, [['Target', r => `${num(r.r)}R${r.r === t.today ? ' (usual)' : ''}${r.r === t.best ? ' ✔' : ''}`], ['Reached', r => pct(r.reached, 1), 1],
+      ['Average result', r => sign(r.average, 3, 'R'), 1], ['Against the usual', r => sign(r.gain, 3, 'R'), 1]], '')}
+    <p class="meta">${num(t.runs, 0)} futures built from ${t.days} days of past candles, ${t.candles} candles ahead, with the usual partial exits and the same stop.
+      ${t.why}. A simulation, not a forecast.</p></details>`;
 function ticket(o) {
   const i = o.intent || {}, z = o.size, p = o.plan, left = Math.max(0, Math.round(o.expires - Date.now() / 1000));
   const open = o.state === 'awaiting_approval';
@@ -198,6 +205,9 @@ function ticket(o) {
       ${o.adapter === 'mt5' ? h` <b class="gold">On MT5 only the stop and target are used; there are no partial exits.</b>` : ''}</div>
     <details><summary>Risk check: ${o.risk.verdict} (${o.risk.rules.filter(r => r.ok).length} of ${o.risk.rules.length} rules)</summary>
       ${list(o.risk.rules.map(r => `${r.ok ? '✔' : '✖'} ${r.rule}: ${r.detail ?? ''}`))}</details>
+    ${o.target_check ? h`<div class="meta">${o.target_check.status !== 'ok' ? `Usual target kept: ${o.target_check.why}.`
+      : o.target_check.changed ? `Target set by the Time Machine: ${num(o.target_check.best)}R, usually ${num(o.target_check.today)}R. The stop is not changed by it.`
+      : `The Time Machine kept the usual target: ${o.target_check.why}.`}</div>` : ''}
     ${doubts(o)}
     ${open ? indiaNote(o.india) : ''}
     ${o.fingerprint ? h`<div class="meta">Fingerprint ${o.fingerprint.slice(0, 12)}. Any change to the order cancels this approval.</div>` : ''}
@@ -288,7 +298,7 @@ const S = {
         ${state(c.status)} <span class="meta">price ${fmt(c.price_now)}, level ${fmt(c.level)}, expires ${at(c.expires_at)}</span>
         <p>${c.entry_state ? c.entry_state.reason : 'waiting for the next check'}</p>
         ${c.entry_state ? list(c.entry_state.checks.map(k => `${k.ok == null ? '–' : k.ok ? '✔' : '✖'} ${k.check}: ${k.detail}`)) : ''}
-        ${indiaNote(c.india)}
+        ${indiaNote(c.india)}${targetNote(c.target_check, d.targets)}
         ${c.status === 'confirmed' ? btn('Prepare order', 'ticket', c.id, 'primary') : ''}</div>`)
         : none(nothing('No active setups'))}`; } },
 
@@ -310,7 +320,7 @@ const S = {
         el.innerHTML = put(ok.length ? ok.map(c => h`<option value="${c.id}">${c.symbol} ${c.direction} ${words(c.strategy)}</option>`)
           : h`<option value="">none confirmed</option>`); if (ok.some(c => c.id === was)) el.value = was; }
       const now = el && ok.find(c => c.id === el.value);
-      return h`${regions()}${now ? indiaNote(now.india) : ''}<h3>Open paper positions and their exits</h3>${table(s.open_positions, [
+      return h`${regions()}${now ? h`${indiaNote(now.india)}${targetNote(now.target_check, d.targets)}` : ''}<h3>Open paper positions and their exits</h3>${table(s.open_positions, [
         ['Position', p => h`${side(p.side)} <b>${p.symbol}</b>`], ['Entry', p => fmt(p.entry), 1],
         ['Stop now', p => fmt(p.sl), 1], ['Target', p => fmt(p.tp), 1], ['Left', p => fmt(p.qty), 1],
         ['Profit', p => sign(p.pnl), 1], ['Stop at entry', p => p.be_moved ? 'yes' : 'no'],

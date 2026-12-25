@@ -101,6 +101,24 @@ class ExitPlan(Contract):
         return abs(self.target - self.entry) / abs(self.entry - self.stop)
 
 
+class TargetCheck(Contract):
+    """Which target the Time Machine would pick for one setup. In R, the
+    distance from entry to stop; the stop itself is only read."""
+    candidate_id: str
+    status: Literal["ok", "insufficient_data", "error"]
+    entry: float                    # the setup's numbers it was made for
+    stop: float
+    target: float
+    today: Optional[float] = None
+    best: Optional[float] = None
+    why: str = ""
+    rows: list[dict] = Field(default_factory=list)
+    runs: int = 0
+    seed: int = 1
+    days: int = 0
+    candles: int = 0
+
+
 class SimulationResult(Contract):
     id: str = Field(default_factory=lambda: new_id("sim"))
     kind: str

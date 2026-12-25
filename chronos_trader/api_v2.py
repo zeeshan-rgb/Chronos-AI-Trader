@@ -147,9 +147,11 @@ def candidates(limit: int = 60):
     p = pipe()
     rows = p.store.list("candidate", limit=max(1, min(limit, 300)))
     now = time.time()
-    more = p.store.get_many(f"{k}:{r['id']}" for r in rows for k in ("entry", "sim"))
+    more = p.store.get_many(f"{k}:{r['id']}" for r in rows
+                            for k in ("entry", "sim", "target"))
     for r in rows:
         r["entry_state"] = more.get(f"entry:{r['id']}")
+        r["target_check"] = more.get(f"target:{r['id']}")
         sim = more.get(f"sim:{r['id']}")
         r["simulation"] = sim and {"status": sim["status"], "runs": sim["runs"],
                                    "seed": sim["seed"], "metrics": sim["metrics"],
@@ -160,7 +162,7 @@ def candidates(limit: int = 60):
         if r["status"] in ("potential", "confirmed"):     # as it is now, not when found
             r["india"] = india_market.context(asset_of(r["symbol"]), r["direction"], now)
     return Fast({"candidates": rows, "india": india_market.market(now), "scan": p.last_scan,
-                 "strategies": scanner.STRATEGIES, "ts": now})
+                 "strategies": scanner.STRATEGIES, "targets": config.TARGETS, "ts": now})
 
 
 @router.post("/scan")

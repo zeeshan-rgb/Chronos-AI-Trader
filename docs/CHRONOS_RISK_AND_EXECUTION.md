@@ -143,6 +143,30 @@ The stress test uses fixed example moves and a replay of the last year. Neither
 is a forecast. Both ignore stops, and changes in exchange rates of the profit
 itself are left out.
 
+## Targets from the Time Machine (`core/timemachine.py`, `compare_targets`)
+
+When a setup is confirmed, the Time Machine plays the trade out 2,000 times on
+futures built from that market's past candles, once for each target (the usual
+one and 1.25R to 5R). Everything else is the same: stop, partial exits, trailing
+stop, costs. It picks the highest average, but the usual target stays unless
+another one is better by more than two standard errors.
+
+`TARGETS` in `.env`:
+
+- `report` (default): writes the choice down and shows it. No trade changes.
+- `auto`: sets that target on paper trades, automatic ones included.
+- `fixed`: does not look.
+
+In every setting the stop, the position size and the risk rules are the same. A
+stop or target you type yourself always wins. A trade that is refused because its
+usual target is too close stays refused. MT5 orders keep the usual target: MT5 has
+no partial exits here, so the simulation does not describe them. With too little
+history, or if the check fails, the usual target stays. The target of a trade that
+is already open is never moved.
+
+The futures do not know why the setup was chosen, so this compares targets; it does
+not say whether the trade is good.
+
 ## The skeptic (`core/skeptic.py`)
 
 It looks for reasons against a trade when a ticket is made, after the risk check.

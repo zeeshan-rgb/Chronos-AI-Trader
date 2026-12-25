@@ -5,6 +5,14 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-25
 
+- Targets from the Time Machine: for each confirmed setup it plays the trade out 2,000 times
+  per target and picks the best one, or keeps the usual target when none is clearly better.
+  `TARGETS=report` (default) only shows it, `auto` sets it on paper trades, `fixed` switches
+  it off. The stop, size and risk rules do not change, and open trades are not touched.
+  Replayed on past 1h trades it made almost no difference: see CHRONOS_TIME_MACHINE.md.
+  Switched on (`auto`) in the running paper test on 2026-12-25 at 16:46 IST, after 10 closed
+  1h trades: a change of method partway through, to keep in mind when judging the 30.
+
 - Profit & Loss screen: total profit made, total loss and the result, for today, this week,
   this month and all time, and by market. Paper and MT5 demo money are separate and never
   added together. Finished trades without a known result are counted and named, not guessed.

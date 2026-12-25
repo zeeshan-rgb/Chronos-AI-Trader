@@ -289,6 +289,10 @@ class Gateway:
         if now >= cand.expires_at:
             raise Refused("this setup has expired; wait for a fresh one")
         self.similar_prices(adapter, cand.symbol)
+        # your own stop or target always wins; MT5 has no partial exits, so the
+        # simulation, which has them, does not describe an MT5 trade
+        picked = self.engine.pipeline.target_for(cand) if config.TARGETS == "auto" \
+            and adapter == "paper" and not (target_r or stop_rule) else None
         now = time.time()
         asset = asset_of(cand.symbol)
         spec = spec_for(asset)
@@ -310,6 +314,10 @@ class Gateway:
         if target_r or stop_rule:
             r = target_r or abs(cand.targets[-1] - cand.entry) / abs(cand.entry - cand.stop)
             target = price + d * r * abs(price - stop)
+        if picked and picked["best"] != picked["today"] and \
+                (target - price) * d >= config.RISK_LIMITS["min_reward_risk"] * abs(price - stop):
+            # a trade that the reward-to-risk rule would refuse stays refused
+            target = price + d * picked["best"] * abs(price - stop)
         drift = (snap.price - cand.entry) * d / abs(cand.entry - cand.stop)
         if abs(drift) > 0.35:
             raise Refused(f"price has moved {drift:+.2f}R since the setup; wait for a new one")
@@ -359,7 +367,11 @@ class Gateway:
                          "asset_type": cand.asset_type, "regime": cand.regime,
                          "strategy": cand.strategy, "interval": cand.interval,
                          "placed_by": source, "confidence": cand.setup_score,
-                         "partial_at_r": plan.partial_at_r}, "reason": ""}
+                         "partial_at_r": plan.partial_at_r}, "reason": "",
+                     "target_check": picked and {
+                         **{k: picked[k] for k in ("status", "today", "best", "why", "runs")},
+                         "setup_target": cand.targets[-1],
+                         "changed": target != cand.targets[-1]}}
             if verdict.verdict == "PASS" and not veto:
                 intent = OrderIntent(
                     id=oid, trace_id=cand.trace_id, symbol=cand.symbol,

@@ -11,9 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from .. import config, council, india, market_hours, news
 from . import decline, entry, health, marketdata, scanner, skeptic, timemachine as tm
 from .alerts import Alerts
-from .contracts import TradeCandidate, TradePerformance, new_id
+from .contracts import TargetCheck, TradeCandidate, TradePerformance, new_id
 from .gateway import AUTO, Gateway, Refused, news_block
-from .instruments import asset_of
+from .instruments import asset_of, spec_for
 from .intelligence import Intelligence
 from .marketdata import STEP
 from .store import get_store
@@ -32,6 +32,7 @@ class Pipeline:
         self.gateway = Gateway(engine, self.store, self.alerts)
         self.intelligence = Intelligence(self.store)
         self.lock = threading.RLock()
+        self._target_lock = threading.Lock()
         self.sims = {}                      # running simulations by key
         self.last_scan = {"ts": None, "checked": 0, "skipped": {}, "found": 0}
         self.threads = []
@@ -220,6 +221,8 @@ class Pipeline:
             self.simulate_plan(cand, runs=2000)
         except Exception as e:
             self.engine.log(f"simulation error {cand.symbol}: {type(e).__name__}: {e}")
+        if config.TARGETS != "fixed":
+            self.target_for(cand)
 
     def auto(self, cand, meta=None):
         """Automatic PAPER trade, through the same ticket and checks."""
@@ -294,15 +297,54 @@ class Pipeline:
                 "sl": order["intent"]["stop"], "ticket": order}
 
     # --------------------------------------------------------- time machine
-    def simulate_plan(self, cand, runs=10_000, seed=1, horizon=None):
+    def _history(self, cand):
+        """(asset, completed candles, source): four weeks or more, because the
+        simulation needs at least 20 days."""
         from .. import feeds
-        from ..regime import REGIME_PARAMS
         asset = asset_of(cand.symbol)
-        # four weeks of candles: the simulation needs at least 20 days
         want = min(10_000, max(3000, 28 * 86400 // STEP[cand.interval]))
         bars, source = feeds.get_history(asset, cand.interval, want)
         now = time.time()
-        bars = [b for b in bars if b["t"] + STEP[cand.interval] <= now]
+        return asset, [b for b in bars if b["t"] + STEP[cand.interval] <= now], source
+
+    def target_for(self, cand):
+        """The target the Time Machine would pick for this setup, in R. It is
+        worked out once per version of the setup and never fails a trade: with
+        a problem or too little data today's target stays."""
+        from ..regime import REGIME_PARAMS
+        same = {"entry": cand.entry, "stop": cand.stop, "target": cand.targets[-1]}
+        with self._target_lock:
+            old = self.store.get(f"target:{cand.id}")
+            if old and {k: old[k] for k in same} == same:
+                return old
+            try:
+                asset, bars, source = self._history(cand)
+                d = 1 if cand.direction == "BUY" else -1
+                fill = spec_for(asset).fill_price(cand.entry, d == 1)
+                inv = cand.invalidation if (fill - cand.invalidation) * d > 0 \
+                    and (cand.invalidation - cand.stop) * d > 0 else None
+                least = config.RISK_LIMITS["min_reward_risk"]
+                out = tm.compare_targets(
+                    asset, bars, cand.interval, source, cand.direction, fill, cand.stop,
+                    cand.targets[-1], REGIME_PARAMS.get(cand.regime) or REGIME_PARAMS["RANGING"],
+                    time.time(), [m for m in tm.TARGET_GRID if m > least], 2000, invalidation=inv)
+            except Exception as e:
+                self.engine.log(f"target check failed {cand.symbol}: {type(e).__name__}: {e}")
+                out = {"status": "error", "today": None, "best": None, "rows": [], "runs": 0,
+                       "why": f"the check failed ({type(e).__name__})"}
+            res = TargetCheck(trace_id=cand.trace_id, candidate_id=cand.id, **same, **out)
+            self.store.put(res, "target", res.status, cand.symbol, oid=f"target:{cand.id}")
+            out = res.model_dump()
+        said = f"would pick {out['best']:g}R, today {out['today']:g}R: " \
+            if out["status"] == "ok" else "no choice: "
+        self.store.event(cand.trace_id, "target", said + out["why"],
+                         {"candidate": cand.id, "best": out["best"], "today": out["today"]})
+        return out
+
+    def simulate_plan(self, cand, runs=10_000, seed=1, horizon=None):
+        from ..regime import REGIME_PARAMS
+        asset, bars, source = self._history(cand)
+        now = time.time()
         res = tm.monte_carlo_path(
             asset, bars, cand.interval, source, cand.direction, cand.entry, cand.stop,
             cand.targets[-1], REGIME_PARAMS.get(cand.regime) or REGIME_PARAMS["RANGING"],

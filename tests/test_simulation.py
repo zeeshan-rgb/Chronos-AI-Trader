@@ -132,6 +132,32 @@ class Simulations(unittest.TestCase):
         r = e.pipeline.simulate_plan(candidate(e), runs=1000)
         self.assertEqual(r.status, "ok", r.warnings)
 
+    def targets(self, rows=None, target=102, **kw):
+        rows = rows or walk(100, 900, "1h", seed=3, vol=0.004)
+        return tm.compare_targets(self.a, rows, "1h", kw.pop("source", "binance"), "BUY", 100, 99,
+                                  target, {"partial_at_r": 1}, self.now, **({"runs": 400} | kw))
+
+    def test_target_choice_compares_only_the_target(self):
+        a, b = self.targets(), self.targets()
+        self.assertEqual(a, b)                               # same seed, same answer
+        self.assertEqual((a["status"], a["today"]), ("ok", 2.0))
+        rows = {r["r"]: r for r in a["rows"]}
+        self.assertEqual(rows[2.0]["gain"], 0)
+        reached = [r["reached"] for r in a["rows"]]
+        self.assertEqual(reached, sorted(reached, reverse=True))   # further is reached less often
+        best = rows[a["best"]]
+        self.assertTrue(a["best"] == 2.0 or best["clear"] and best["gain"] > 0)
+
+    def test_target_choice_goes_with_the_market(self):
+        up = self.targets(walk(100, 900, "1h", seed=3, vol=0.003, drift=0.002), target=101.25)
+        self.assertGreater(up["best"], 1.25)                 # a rising market: let it run
+        only = self.targets(multiples=[])
+        self.assertEqual((only["best"], len(only["rows"])), (2.0, 1))
+
+    def test_target_choice_keeps_todays_target_without_data(self):
+        for r in (self.targets(source="SIMULATED"), self.targets(walk(100, 200, "1h"))):
+            self.assertEqual((r["status"], r["best"]), ("insufficient_data", 2.0))
+
     def test_refuses_thin_or_fake_history(self):
         self.assertEqual(self.mc("SIMULATED").status, "insufficient_data")
         self.assertEqual(self.mc(bars=walk(100, 200, "1h")).status, "insufficient_data")

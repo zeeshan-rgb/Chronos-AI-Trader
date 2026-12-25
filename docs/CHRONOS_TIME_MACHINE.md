@@ -148,3 +148,31 @@ from 1d because the internet connection failed for a moment. Not repeated yet.
   These markets rose over the ten years, and the stocks are ones that are large
   today, so this is not evidence for the setups.
 - Overnight fees and dividends are left out. Fees would make results worse.
+
+## Does moving the target help? (2026-12-25)
+
+The 19,465 trades of the 1h study (39 markets) were replayed from the saved candles
+at seven targets, with the same stop, partial exits, trailing stop and costs.
+
+| Target | Reached | Average after costs | Against the usual, 95% range |
+| --- | --- | --- | --- |
+| usual, by regime | | -0.067R | |
+| 1.25R | 19% | -0.065R | -0.002 to +0.004 |
+| 1.5R | 16% | -0.064R | -0.000 to +0.005 |
+| 2R | 11% | -0.065R | -0.002 to +0.004 |
+| 3R | 4% | -0.066R | -0.003 to +0.004 |
+| 5R | 1% | -0.066R | -0.003 to +0.004 |
+
+The rule as built (`compare_targets`, 2,000 futures, only earlier candles), on 60
+random trades of each market, 2,340 in all:
+
+- It moved the target on 37% of them.
+- Average -0.082R instead of -0.087R: **+0.005R a trade**, 95% range +0.0005 to
+  +0.009. With $10 at risk that is about 5 cents.
+- Other ways of choosing (highest average without the "clearly better" test, or the
+  best target of earlier trades) gave gains that chance can explain.
+
+**It is a very small gain and the trades still lose on average.** The target matters
+little because half of the trade is sold at about 1R and the stop then follows the
+price. Several ways were tried, so even this small gain may shrink. The random
+sample was drawn once (seed 11). The scripts of this test were not kept.
