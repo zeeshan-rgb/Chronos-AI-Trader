@@ -146,6 +146,17 @@ const mt5Results = (r, money) => r && r.closed ? h`<h3>Finished MT5 trades</h3>
     ['Closed', t => at(t.closed_at)], ['Entry', t => fmt(t.entry), 1], ['Exit', t => fmt(t.price), 1], ['Why it closed', t => t.reason || '--'],
     ['Result', t => sign(t.pnl), 1], ['In R', t => sign(t.r, 2, 'R'), 1], ['', t => btn('History', 'trace', t.trace_id)]], '')}
   <p class="meta">As MT5 reported it, with swap and commission. These trades are not in the paper results.</p>` : '';
+const cash = (x, money) => h`<span class="${x > 0 ? 'up' : x < 0 ? 'down' : ''}">${x == null ? '--' : money === 'USD' ? usd(x) : signed(x) + ' ' + (money || '')}</span>`;
+const moneyRows = (rows, first, money) => table(rows, [first, ['Trades', r => r.trades, 1], ['Won', r => r.won, 1], ['Lost', r => r.lost, 1],
+  ['Profit made', r => cash(r.profit, money), 1], ['Loss', r => cash(r.loss, money), 1], ['Result', r => h`<b>${cash(r.net, money)}</b>`, 1]], 'No finished trades yet.');
+const moneyOf = (a, title) => h`<h3>${title}</h3>
+  <div class="tiles">${tile('total profit made', cash(a.all.profit, a.currency))}${tile('total loss', cash(a.all.loss, a.currency))}
+    ${tile('result', cash(a.all.net, a.currency))}${tile(`finished trades: ${a.all.won} won, ${a.all.lost} lost`, a.all.trades)}
+    ${tile(`${a.open_trades} open now, not counted yet`, cash(a.open_pnl, a.currency))}${a.balance == null ? '' : tile('balance', '$' + num(a.balance))}</div>
+  ${a.unknown ? h`<div class="note">${a.unknown} finished trade${a.unknown > 1 ? 's have' : ' has'} no known result and ${a.unknown > 1 ? 'are' : 'is'} not in these totals.</div>` : ''}
+  ${Math.abs(a.not_listed || 0) >= 0.05 ? h`<div class="note">The balance also holds ${cash(a.not_listed, a.currency)} that is not in the list of finished trades.</div>` : ''}
+  ${moneyRows(a.periods, ['When it closed', r => words(r.name)], a.currency)}
+  <details><summary>By market</summary>${moneyRows(a.markets, ['Market', r => h`<b>${r.symbol}</b>`], a.currency)}</details>`;
 const symbols = () => WATCH.map(a => h`<option>${a.symbol}</option>`);
 const plan = c => h`${fmt(c.entry)} / <span class="down">${fmt(c.stop)}</span> /
   <span class="up">${fmt(c.targets.at(-1))}</span>`;
@@ -618,6 +629,13 @@ const S = {
       <h3>Open positions</h3>${table(s.open_positions, [['Position', p => h`${side(p.side)} <b>${p.symbol}</b>`], ['Quantity', p => fmt(p.qty), 1],
         ['Entry', p => fmt(p.entry), 1], ['Profit', p => sign(p.pnl), 1], ['Opened', p => ago(p.opened)], ['', p => btn('Close', 'close', p.id, 'danger')]], 'No open positions.')}` },
 
+  money: { name: 'Profit & Loss', every: 10000,
+    top: () => h`<h2>Profit &amp; Loss</h2><p>All the money made, all the money lost and what is left, after costs. Paper money and MT5
+      demo money are separate accounts and are never added together.</p>`,
+    load: () => api('money'),
+    view: d => h`${moneyOf(d.paper, 'Paper account')}
+      ${d.mt5.all.trades || d.mt5.unknown || d.mt5.open_trades ? moneyOf(d.mt5, 'MT5 demo account') : h`<h3>MT5 demo account</h3>${none('No MT5 trades yet.')}`}` },
+
   journal: { name: 'Trade Journal', every: 10000,
     top: () => h`<h2>Trade Journal</h2>`,
     load: async () => (await fetch('/api/journal')).json(),
@@ -663,6 +681,7 @@ const ABOUT = {
   council: [['saved', 'estimate']], skeptic: [['saved'], d => newest(d.recent.map(n => n.ts))],
   news: [['live', 'estimate'], d => newest(d.sources.map(s => s.last_ok))],
   india: [['look'], d => newest(((d.market || {}).records || []).map(r => r.ts))], data: [['live'], d => newest(d.series.map(s => s.checked))],
+  money: [['paper', 'saved'], d => d.ts],
   portfolio: [['paper'], ([d]) => newest(d.curve.map(p => p.t))], journal: [['paper', 'saved'], d => newest(d.journal.map(t => +t.closed_at || 0))],
   system: [['live'], d => d.ts],
 };

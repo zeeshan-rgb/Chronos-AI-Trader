@@ -315,9 +315,35 @@ class Api(unittest.TestCase):
                       "WHERE kind = 'performance'")
         self.assertEqual(set(get()["by_interval"]), {"unknown"})
 
+    def test_money_made_and_lost(self):
+        from datetime import datetime
+        from chronos_trader.core import money
+        now = datetime(2026, 12, 25, 12).timestamp()               # a Friday
+        t = lambda pnl, d, s="A": {"symbol": s, "pnl": pnl, "closed_at": now - d * 86400}
+        r = money.account([t(10, 0), t(-4, 0, "B"), t(-3, 2), t(5, 10), t(-20, 40, "B"), t(0, 0),
+                           t(None, 0)], now)
+        self.assertEqual((r["all"]["profit"], r["all"]["loss"], r["all"]["net"]), (15, -27, -12))
+        self.assertEqual((r["all"]["trades"], r["all"]["won"], r["all"]["lost"], r["unknown"]),
+                         (6, 2, 3, 1))
+        self.assertEqual([(p["name"], p["profit"], p["loss"]) for p in r["periods"]],
+                         [("today", 10, -4), ("this week", 10, -7), ("this month", 15, -7),
+                          ("all time", 15, -27)])
+        self.assertEqual([(m["symbol"], m["net"]) for m in r["markets"]], [("B", -24), ("A", 12)])
+
+    def test_money_screen_agrees_with_the_balance(self):
+        for symbol in ("BTCUSDT", "ETHUSDT"):
+            pos, _ = buy(self.e, symbol)
+            self.e.manual_close(pos["id"])
+        buy(self.e, "SOLUSDT")
+        d = self.c.get("/api/v2/money").json()
+        p = d["paper"]
+        self.assertEqual((p["all"]["trades"], p["open_trades"], p["not_listed"]), (2, 1, 0))
+        self.assertAlmostEqual(p["balance"] - p["start_balance"], p["all"]["net"], delta=0.02)
+        self.assertEqual(d["mt5"]["all"]["trades"], 0)              # never mixed
+
     def test_empty_state(self):
         for path in ("overview", "candidates", "orders", "risk", "study", "alerts",
-                     "intelligence", "analytics", "reconcile", "markets"):
+                     "intelligence", "analytics", "reconcile", "markets", "money"):
             r = self.c.get(f"/api/v2/{path}")
             self.assertEqual(r.status_code, 200, f"{path}: {r.text}")
         self.assertEqual(self.c.get("/api/v2/analytics").json()["overall"], {"trades": 0})

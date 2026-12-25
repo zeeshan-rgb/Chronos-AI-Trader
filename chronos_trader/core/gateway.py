@@ -737,14 +737,18 @@ class Gateway:
                 self.store.event(o["trace_id"], "closed", f"MT5 reported the result: {r['pnl']:+.2f}",
                                  {"order": o["id"], "pnl": r["pnl"]})
 
+    def mt5_trades(self, limit=500):
+        """The finished MT5 trades, newest first. pnl is None while it is not known."""
+        return [{"order": o["id"], "trace_id": o["trace_id"], "symbol": o["symbol"],
+                 "side": o["plan"]["side"], "strategy": (o.get("meta") or {}).get("strategy"),
+                 "entry": (o.get("result") or {}).get("fill_price"),
+                 "opened_at": (o.get("result") or {}).get("created"),
+                 **(o.get("outcome") or {"pnl": None})}
+                for o in self.orders(("closed",), limit, "mt5")]
+
     def mt5_results(self):
-        """The finished MT5 trades, newest first, and what they made together."""
-        trades = [{"order": o["id"], "trace_id": o["trace_id"], "symbol": o["symbol"],
-                   "side": o["plan"]["side"], "strategy": (o.get("meta") or {}).get("strategy"),
-                   "entry": (o.get("result") or {}).get("fill_price"),
-                   "opened_at": (o.get("result") or {}).get("created"),
-                   **(o.get("outcome") or {"pnl": None})}
-                  for o in self.orders(("closed",), 500, "mt5")]
+        """The newest finished MT5 trades and what all of them made together."""
+        trades = self.mt5_trades()
         told = [t["pnl"] for t in trades if t["pnl"] is not None]
         return {"closed": len(trades), "unknown": len(trades) - len(told),
                 "won": sum(x > 0 for x in told), "pnl": round(sum(told), 2), "trades": trades[:50]}

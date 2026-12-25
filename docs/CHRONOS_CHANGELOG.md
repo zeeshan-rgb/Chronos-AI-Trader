@@ -3,6 +3,13 @@
 Newest first. Commits are on `main` at
 https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
+## 2026-12-25
+
+- Profit & Loss screen: total profit made, total loss and the result, for today, this week,
+  this month and all time, and by market. Paper and MT5 demo money are separate and never
+  added together. Finished trades without a known result are counted and named, not guessed.
+  Report only: it does not change trades (`core/money.py`, `/api/v2/money`).
+
 ## 2026-12-24
 
 - MT5 results: the profit or loss of a finished MT5 trade was only in the audit history and

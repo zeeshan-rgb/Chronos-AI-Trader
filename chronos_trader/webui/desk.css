@@ -29,7 +29,7 @@ body.desk #gridwrap,body.desk #lower{display:none}
 .tiles{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .tile{background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:7px 11px;min-width:116px}
 .tile b{display:block;font-size:16px;color:#e8f1fc}
-.tile span{font-size:10px;color:var(--dim2)}
+.tile > span{font-size:10px;color:var(--dim2)}
 .tag{font-size:9.5px;border:1px solid var(--border2);border-radius:2px;padding:1px 5px;white-space:nowrap}
 .tag.good{color:var(--green);border-color:#14563a}.tag.bad{color:var(--red);border-color:#571f2b}
 .tag.amber{color:var(--gold);border-color:#6b5216}.tag.info{color:var(--cyan)}

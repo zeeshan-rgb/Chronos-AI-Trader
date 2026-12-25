@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import config, data_health, events, feeds, hf_models, india as india_market, market_hours, news, nse, stories, trader
-from .core import health, marketdata, portfolio, research, risk as risk_mod, scanner, sizing, skeptic
+from .core import health, marketdata, money, portfolio, research, risk as risk_mod, scanner, sizing, skeptic
 from .core.gateway import Refused
 from .core.instruments import asset_of, fx_to_account, spec_for
 
@@ -405,6 +405,28 @@ def analytics(interval: Optional[str] = None):
     return pipe().analytics(interval) | {"balance": round(ENGINE.broker.balance, 2),
                                  "equity": round(ENGINE.broker.equity, 2),
                                  "start_balance": config.PAPER_START_BALANCE}
+
+
+@router.get("/money")
+def money_report():
+    """Total profit, total loss and the result of each account. Report only."""
+    with ENGINE.lock:
+        balance = ENGINE.broker.balance
+        open_pnl = [p.get("pnl") or 0.0 for p in ENGINE.broker.positions.values()]
+    paper = money.account(pipe().results())
+    start = config.PAPER_START_BALANCE
+    paper.update(currency="USD", start_balance=start, balance=round(balance, 2),
+                 open_trades=len(open_pnl), open_pnl=round(sum(open_pnl), 2),
+                 # what the balance says beyond the listed trades; 0 when they agree
+                 not_listed=round(balance - start - paper["all"]["net"], 2))
+    g = pipe().gateway
+    sync = g.adapters["mt5"].sync_state()
+    held = sync.get("positions") or []
+    mt5 = money.account(g.mt5_trades(5000))
+    mt5.update(currency=sync.get("currency"), open_trades=len(held),
+               open_pnl=round(sum(p.get("pnl") or 0.0 for p in held), 2),
+               last_report=sync.get("ts"))
+    return {"ts": time.time(), "paper": paper, "mt5": mt5}
 
 
 @router.get("/news")

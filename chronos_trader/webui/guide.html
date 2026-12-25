@@ -83,7 +83,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 
 <h2 id="tabs">Every screen, explained</h2>
 <p>Pick the screen you are looking at. You do not need to read them all.</p>
-<nav aria-label="Screens"><a href="#terminal">Terminal</a><a href="#scanner">Market Scanner</a><a href="#candidates">Trade Candidates</a><a href="#entry">Entry Monitor</a><a href="#exit">Exit Planner</a><a href="#time">Time Machine</a><a href="#risk">Risk Dashboard</a><a href="#together">Portfolio Intelligence</a><a href="#research">Research Lab</a><a href="#size">Position Sizing</a><a href="#approval">Order Approval</a><a href="#history">History</a><a href="#execution">Execution Monitor</a><a href="#alerts">Intelligent Alerts</a><a href="#strategies">Strategy Analytics</a><a href="#council">AI Council Intelligence</a><a href="#skeptic">Skeptic</a><a href="#news">News &amp; Events</a><a href="#india">Indian Markets</a><a href="#data">Data Health</a><a href="#portfolio">Portfolio Performance</a><a href="#journal">Trade Journal</a><a href="#system">System Health</a></nav>
+<nav aria-label="Screens"><a href="#terminal">Terminal</a><a href="#scanner">Market Scanner</a><a href="#candidates">Trade Candidates</a><a href="#entry">Entry Monitor</a><a href="#exit">Exit Planner</a><a href="#time">Time Machine</a><a href="#risk">Risk Dashboard</a><a href="#together">Portfolio Intelligence</a><a href="#research">Research Lab</a><a href="#size">Position Sizing</a><a href="#approval">Order Approval</a><a href="#history">History</a><a href="#execution">Execution Monitor</a><a href="#alerts">Intelligent Alerts</a><a href="#strategies">Strategy Analytics</a><a href="#council">AI Council Intelligence</a><a href="#skeptic">Skeptic</a><a href="#news">News &amp; Events</a><a href="#india">Indian Markets</a><a href="#data">Data Health</a><a href="#portfolio">Portfolio Performance</a><a href="#money">Profit &amp; Loss</a><a href="#journal">Trade Journal</a><a href="#system">System Health</a></nav>
 <p>Every screen has a line under its title. It says what you are looking at (<b>live</b>, <b>pretend money</b>, <b>saved records</b>, <b>estimate</b> or <b>simulated</b>) and how old the newest data is. <b>Not updating</b> means the numbers may be old: check that Chronos is still running.</p>
 <p><b>Halt trading</b>, at the top right, is the emergency brake. It stops new trades. Open trades keep their stops and targets.</p>
 <h3 id="terminal">Terminal: the main screen</h3>
@@ -424,6 +424,19 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>Close</td><td>Ends that trade now. During the test, let Chronos do it.</td></tr>
 </table></div>
 <div class="box"><b>Example.</b> SELL GLD, 30 shares, entry 332.165, profit +6.41. The gold fund has fallen a little since the sale, so the trade is $6.41 up.</div>
+<h3 id="money">Profit &amp; Loss: money made and money lost</h3>
+<p>One place to follow the money. It counts finished trades only, after costs.</p>
+<div class="wrap"><table>
+<tr><th>What you see</th><th>What it means</th></tr>
+<tr><td>Total profit made</td><td>Every winning trade added up.</td></tr>
+<tr><td>Total loss</td><td>Every losing trade added up.</td></tr>
+<tr><td>Result</td><td>Profit minus loss. This is what the trades really made.</td></tr>
+<tr><td>Open now, not counted yet</td><td>What the open trades would make or lose if closed now. It changes until they close.</td></tr>
+<tr><td>Today, this week, this month, all time</td><td>The same totals by the day the trade closed. A week starts on Monday.</td></tr>
+<tr><td>By market</td><td>Which markets made money and which lost it. The worst is first.</td></tr>
+<tr><td>Paper and MT5 demo</td><td>Two separate practice accounts. They are never added together.</td></tr>
+</table></div>
+<div class="box"><b>Example.</b> Profit +$100, loss -$90, result +$10. The trades won more than they lost, but only just.</div>
 <h3 id="journal">Trade Journal: finished trades</h3>
 <p>Your diary of results. This is the place to count towards 30 trades.</p>
 <div class="wrap"><table>
