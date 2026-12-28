@@ -15,10 +15,13 @@ from .instruments import asset_of
 
 STEP = {"1m": 60, "2m": 120, "5m": 300, "10m": 600, "15m": 900, "30m": 1800,
         "1h": 3600,
-        "4h": 14400, "1d": 86400,       # 4h is for studies only
+        "2h": 7200, "3h": 10800, "4h": 14400, "12h": 43200,     # see STUDY_HOURS
+        "1d": 86400,
         # the longest month, so a month never counts as finished too early
         "1w": 7 * 86400, "1mo": 31 * 86400}
-OVERNIGHT = {"4h", "1d", *feeds.LONG}       # trades on these are held past the market's close
+# Built from 1h candles, for studies only: live trading does not offer them
+STUDY_HOURS = {"2h": 2, "3h": 3, "4h": 4, "12h": 12}
+OVERNIGHT = {*STUDY_HOURS, "1d", *feeds.LONG}       # trades on these are held past the market's close
 # Prices of open trades are followed on these candles instead, so that a stop
 # inside a long candle is seen when it happens
 FOLLOW = {"1d": "1h", "1w": "1h", "1mo": "1h"}

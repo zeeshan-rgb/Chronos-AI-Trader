@@ -43,7 +43,7 @@ from .. import config, data_health
 from . import timemachine as tm
 from .contracts import new_id
 from .instruments import asset_of, spec_for
-from .marketdata import REAL_SOURCES, STEP, _sound
+from .marketdata import REAL_SOURCES, STEP, STUDY_HOURS, _sound
 
 SCHEMA = 1
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,7 +70,7 @@ PASS_MARKS = {
 
 # Trades that overlap are not separate evidence, so whole blocks of days are
 # resampled together. Longer candles mean longer trades and longer blocks.
-BLOCK_DAYS = {"4h": 7, "1d": 28, "1w": 84, "1mo": 364}
+BLOCK_DAYS = {"2h": 7, "3h": 7, "4h": 7, "12h": 14, "1d": 28, "1w": 84, "1mo": 364}
 
 # Close to the 2026-12-22 study (8 crypto, 10 forex, 12 stocks, 3 funds,
 # 3 indices, 3 futures). That run's exact list was not saved; this one is.
@@ -237,9 +237,10 @@ def _costs(asset):
 
 
 def _long_history(asset, interval, bars):
-    """4h and 1d candles. The live feed does not serve these."""
+    """2h to 12h candles, which the live feed does not serve, and 1d."""
     from .. import feeds
-    if asset["type"] == "crypto":
+    hours = STUDY_HOURS.get(interval)
+    if asset["type"] == "crypto" and interval != "3h":      # Binance has no 3h
         for name, host in (("binance", "https://api.binance.com"),
                            ("binance.vision", "https://data-api.binance.vision")):
             try:
@@ -249,14 +250,14 @@ def _long_history(asset, interval, bars):
         return [], "none"
     if interval == "1d":
         return feeds._yahoo(asset["yahoo"], "1d", bars, "10y"), "yahoo"
-    rows, source = feeds.get_history(asset, "1h", bars * 4)
-    return feeds._resample(rows, 4, 3600)[-bars:], source
+    rows, source = feeds.get_history(asset, "1h", bars * hours)
+    return feeds._resample(rows, hours, 3600)[-bars:], source
 
 
 def _fetch(asset, interval, bars):
     from .. import feeds
-    rows, source = (_long_history if interval in ("4h", "1d") else feeds.get_history)(
-        asset, interval, bars)
+    get = _long_history if interval in STUDY_HOURS or interval == "1d" else feeds.get_history
+    rows, source = get(asset, interval, bars)
     if interval in tm.SWING:        # as the live scanner does with damaged candles
         rows = [b for b in rows if _sound(b)]
     now = time.time()

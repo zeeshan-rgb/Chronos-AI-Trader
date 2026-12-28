@@ -3,6 +3,12 @@
 Newest first. Commits are on `main` at
 https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
+## 2026-12-28
+
+- Studies can use 2h, 3h and 12h candles, besides 4h. Bot TF does not offer them, and the
+  running paper test stays on 1d. 2h and 3h lost after costs and 12h was about break-even:
+  see CHRONOS_TIME_MACHINE.md.
+
 ## 2026-12-26
 
 - Bot TF 1 week and 1 month, also on the charts. Setups come from finished weeks or

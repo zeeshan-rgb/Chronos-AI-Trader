@@ -149,6 +149,25 @@ from 1d because the internet connection failed for a moment. Not repeated yet.
   today, so this is not evidence for the setups.
 - Overnight fees and dividends are left out. Fees would make results worse.
 
+### 2, 3 and 12 hours (2026-12-28)
+
+For studies only, like 4h: Bot TF does not offer them. Experiment
+`exp_df7fb4b039d643c7`, seed 1, 39 markets. About two years; for crypto three years of
+3h candles and up to nine years of 12h. None of the 32 setups passed.
+
+| Candles | Trades | Average after costs | 95% range (blocks) | Costs | Half the trades last up to |
+|---|---|---|---|---|---|
+| 2h | 22,475 | -0.07R | -0.09 to -0.05 | 0.07R | 1 day |
+| 3h | 18,101 | -0.05R | -0.06 to -0.03 | 0.05R | 1.5 days |
+| 12h | 6,970 | -0.01R | -0.04 to +0.01 | 0.03R | 5.5 days |
+
+- 2h and 3h lose, like 1h and 4h. 12h cannot be told apart from break-even, or from 1d
+  over the same two years (-0.02R and -0.01R, ranges overlap widely).
+- One 2h trade in BA had a stop almost at its entry and lost 111R, mostly costs. The live
+  cost rule refuses such a trade. Without the four trades that cost over 1R, 2h is -0.06R.
+- For stocks, 12h candles from hourly prices are nearly the daily candle, from two years only.
+- Trades are held overnight. Overnight fees and dividends are left out.
+
 ### Weeks and months (2026-12-26)
 
 Both are built from daily candles: weeks from Monday, calendar months from the 1st.

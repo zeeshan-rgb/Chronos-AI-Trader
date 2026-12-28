@@ -40,8 +40,8 @@ ASSUMPTIONS = [
 ]
 
 SWING_ASSUMPTIONS = [
-    "4h and 1d trades are held overnight and over weekends; stocks are not closed "
-    "before the market closes.",
+    "Trades on 2h and longer candles are held overnight and over weekends; stocks are "
+    "not closed before the market closes.",
     "Overnight fees (swap, borrowing for a SELL) and dividends are not included.",
     "An idea expires after four candles of that market, not four times the clock time.",
 ]
@@ -398,7 +398,7 @@ def _past_moves(asset, bars, step, now, horizon=None):
     """What the futures of a path simulation are drawn from: each candle as
     ratios to the close before it, overnight gaps left out."""
     moves, slots, days = [], {}, set()
-    swing = step >= STEP["4h"]           # held overnight: gaps are part of the risk
+    swing = step >= STEP["2h"]           # held overnight: gaps are part of the risk
     for p, b in zip(bars, bars[1:]):
         if b["t"] - p["t"] > (max(SWING_GAP, step) if swing else 1.5 * step):
             continue

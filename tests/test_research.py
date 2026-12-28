@@ -191,12 +191,25 @@ class LongCandles(unittest.TestCase):
             rows, src = research._fetch(asset_of("EURUSD"), "4h", 50)
         self.assertEqual((len(rows), src, rows[1]["t"] - rows[0]["t"], rows[0]["v"]),
                          (20, "yahoo", 14400, 4))
+        with mock.patch.object(feeds, "get_history", return_value=(hours, "yahoo")):
+            # the same hours, each used once, whatever the length
+            for iv, k in (("2h", 2), ("3h", 3), ("12h", 12)):
+                got, _ = research._fetch(asset_of("EURUSD"), iv, 50)
+                self.assertEqual({b["t"] % (k * 3600) for b in got}, {0})
+                self.assertEqual({b["v"] for b in got[:-1]}, {k})
+                self.assertIn(iv, tm.SWING)
+            # Binance has no 3h candles, so those of crypto are built as well
+            with mock.patch.object(feeds, "_binance_pages", return_value=hours) as pages:
+                self.assertEqual(research._fetch(asset_of("BTCUSDT"), "3h", 50)[1], "yahoo")
+                pages.assert_not_called()
+                research._fetch(asset_of("BTCUSDT"), "12h", 50)
+                self.assertEqual(pages.call_args.args[1], "12h")
         broken = dict(hours[5], l=1.5)                      # a low above the open
         with mock.patch.object(feeds, "_yahoo", return_value=hours[:5] + [broken]) as y:
             self.assertEqual(len(research._fetch(asset_of("AAPL"), "1d", 50)[0]), 5)
         self.assertEqual(y.call_args.args[1:], ("1d", 50, "10y"))
 
-    def test_live_trading_can_use_1d_and_longer_but_not_4h(self):
+    def test_live_trading_can_use_1d_and_longer_but_not_the_study_hours(self):
         from chronos_trader import feeds
         self.assertEqual(tm.SWING & set(feeds.VALID_INTERVALS), {"1d", "1w", "1mo"})
 
