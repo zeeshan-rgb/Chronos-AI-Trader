@@ -3,6 +3,14 @@
 Newest first. Commits are on `main` at
 https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
+## 2026-12-30
+
+- Much less processor use. Every price download read the whole list of trusted certificates
+  from disk again; `chronos_trader/net.py` reads it once. A download takes about 21 ms of
+  processor time instead of 592 ms (20 markets), and is checked as strictly as before. The
+  price and setup rounds keep a minimum pace (a minute in eco mode, and 40 seconds), so
+  the price sources are not asked more often. Prices, setups, stops and orders are the same.
+
 ## 2026-12-28
 
 - Studies can use 2h, 3h and 12h candles, besides 4h. Bot TF does not offer them, and the

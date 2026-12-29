@@ -5,6 +5,8 @@ import time
 import unittest
 from unittest import mock
 
+import requests
+
 from tests.support import TMP, config, reset
 from chronos_trader import data_health, feeds, nse
 from chronos_trader.core import marketdata
@@ -42,7 +44,7 @@ class Base(unittest.TestCase):
         data_health.HEALTH.reset()
         self.calls, self.answers, self.stream = [], {}, False
         for p in (mock.patch.object(config, "NSE_VIEW", True),
-                  mock.patch.object(nse.requests, "post", self.post)):
+                  mock.patch.object(nse.net, "post", self.post)):
             p.start()
             self.addCleanup(p.stop)
 
@@ -147,7 +149,7 @@ class Asking(Base):
         self.assertEqual(nse.ask("get_stock_vs_index"), {"stock": {}})
 
     def test_failures_are_told_and_then_it_rests(self):
-        self.answers["cm_get_stock_quote"] = nse.requests.ConnectionError("secret address")
+        self.answers["cm_get_stock_quote"] = requests.ConnectionError("secret address")
         for _ in range(5):
             with self.assertRaises(nse.Unavailable) as e:
                 nse.quote("TCS")

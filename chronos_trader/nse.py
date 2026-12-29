@@ -19,9 +19,7 @@ from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, time as dtime, timedelta
 
-import requests
-
-from . import config, data_health, market_hours
+from . import config, data_health, market_hours, net
 
 LIVE, EOD = "nse.live", "nse.eod"
 URL = {LIVE: "https://mcp.nseindia.in/cmmkt/mcp",
@@ -80,7 +78,7 @@ def reset():
 
 
 def _post(server, method, params):
-    r = requests.post(URL[server], timeout=TIMEOUT, allow_redirects=False,
+    r = net.post(URL[server], timeout=TIMEOUT, allow_redirects=False,
                       json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
                       headers={"Accept": "application/json, text/event-stream"})
     r.raise_for_status()

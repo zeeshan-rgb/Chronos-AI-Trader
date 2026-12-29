@@ -8,7 +8,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .. import config, council, feeds, india, market_hours, news
+from .. import config, council, feeds, india, market_hours, net, news
 from . import decline, entry, health, marketdata, scanner, skeptic, timemachine as tm
 from .alerts import Alerts
 from .contracts import TargetCheck, TradeCandidate, TradePerformance, new_id
@@ -46,21 +46,21 @@ class Pipeline:
         for order in self.gateway.recover():
             self._done(order)
         self.gateway.reconcile()
-        for fn, every in ((self.scan_once, 30), (self.watch, 5), (self.learn, 60)):
-            t = threading.Thread(target=self._loop, args=(fn, every), daemon=True)
+        for fn, every, pace in ((self.scan_once, 30, 40), (self.watch, 5, 0), (self.learn, 60, 0)):
+            t = threading.Thread(target=self._loop, args=(fn, every, pace), daemon=True)
             t.start()
             self.threads.append(t)
 
-    def _loop(self, fn, every):
+    def _loop(self, fn, every, pace=0):
         while self.engine.running:
-            error = None
+            error, started = None, time.monotonic()
             try:
                 fn()
             except Exception as e:
                 error = f"{type(e).__name__}: {e}"
                 self.engine.log(f"{fn.__name__} error: {error}")
             health.BEATS.beat(fn.__name__, error)
-            time.sleep(every)
+            time.sleep(net.pause(every, pace, started))
 
     # ---------------------------------------------------------- candidates
     def active(self):

@@ -16,7 +16,7 @@ import threading
 import time
 import uuid
 
-from . import config, data_health, feeds, council, chronos_brain, llm, news, market_hours
+from . import config, data_health, feeds, council, chronos_brain, llm, net, news, market_hours
 from .core import exits, health, marketdata
 from .core.instruments import asset_of, spec_for
 from .core.pipeline import Pipeline
@@ -371,7 +371,7 @@ class TradingEngine:
         cycle = 0
         while self.running:
             health.BEATS.beat("prices")
-            cycle += 1
+            cycle, started = cycle + 1, time.monotonic()
             fetched = 0
             for asset in config.WATCHLIST:
                 try:
@@ -450,7 +450,8 @@ class TradingEngine:
                 data_health.HEALTH.save(self.pipeline.store)
             except Exception as e:
                 self.log(f"data health not saved: {type(e).__name__}")
-            time.sleep(config.PERF["price_sleep"])
+            rest = config.PERF["price_sleep"]
+            time.sleep(net.pause(rest, 5 * rest, started))      # eco: once a minute
 
     def _manage_positions(self, symbol, price, candles):
         """Apply the shared exit rules (core/exits.py) to every candle since the

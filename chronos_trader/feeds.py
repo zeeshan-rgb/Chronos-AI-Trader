@@ -20,9 +20,7 @@ from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Callable
 
-import requests
-
-from . import config, data_health
+from . import config, data_health, net
 
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) ChronosTrader/1.0"}
 TIMEOUT = 6
@@ -87,7 +85,7 @@ def _resample(candles, k, step=None):
 # --------------------------------------------------------------------------- #
 
 def _binance(symbol, interval="5m", limit=200, host="https://api.binance.com"):
-    r = requests.get(f"{host}/api/v3/klines",
+    r = net.get(f"{host}/api/v3/klines",
                      params={"symbol": symbol, "interval": interval, "limit": limit},
                      headers=UA, timeout=TIMEOUT)
     r.raise_for_status()
@@ -103,7 +101,7 @@ def _binance_pages(symbol, interval, bars, host):
         prm = {"symbol": symbol, "interval": interval, "limit": 1000}
         if end:
             prm["endTime"] = end
-        r = requests.get(f"{host}/api/v3/klines", params=prm, headers=UA, timeout=TIMEOUT)
+        r = net.get(f"{host}/api/v3/klines", params=prm, headers=UA, timeout=TIMEOUT)
         r.raise_for_status()
         new = {k[0]: k for k in r.json() if k[0] not in got}
         if not new:
@@ -118,7 +116,7 @@ def _binance_pages(symbol, interval, bars, host):
 def _okx(symbol, interval="5m", limit=200):
     inst = symbol.replace("USDT", "-USDT")
     bar = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "1d": "1Dutc"}.get(interval, "5m")
-    r = requests.get("https://www.okx.com/api/v5/market/candles",
+    r = net.get("https://www.okx.com/api/v5/market/candles",
                      params={"instId": inst, "bar": bar, "limit": min(limit, 300)},
                      headers=UA, timeout=TIMEOUT)
     r.raise_for_status()
@@ -131,7 +129,7 @@ def _okx(symbol, interval="5m", limit=200):
 def _kraken(symbol, interval="5m", limit=200):
     pair = symbol.replace("BTC", "XBT").replace("USDT", "USD")
     mins = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "1d": 1440}.get(interval, 5)
-    r = requests.get("https://api.kraken.com/0/public/OHLC",
+    r = net.get("https://api.kraken.com/0/public/OHLC",
                      params={"pair": pair, "interval": mins}, headers=UA, timeout=TIMEOUT)
     r.raise_for_status()
     data = r.json()["result"]
@@ -144,7 +142,7 @@ def _kraken(symbol, interval="5m", limit=200):
 def _coinbase(symbol, interval="5m", limit=200):
     prod = symbol.replace("USDT", "-USD")
     gran = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "1d": 86400}.get(interval, 300)
-    r = requests.get(f"https://api.exchange.coinbase.com/products/{prod}/candles",
+    r = net.get(f"https://api.exchange.coinbase.com/products/{prod}/candles",
                      params={"granularity": gran}, headers=UA, timeout=TIMEOUT)
     r.raise_for_status()
     rows = sorted(r.json(), key=lambda k: k[0])
@@ -155,7 +153,7 @@ def _coinbase(symbol, interval="5m", limit=200):
 def _yahoo(yahoo_symbol, interval="5m", limit=200, rng=None):
     rng = rng or {"1m": "1d" if limit <= 200 else "5d", "5m": "5d",
                   "15m": "1mo", "30m": "1mo", "1h": "3mo"}.get(interval, "1y")
-    r = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{yahoo_symbol}",
+    r = net.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{yahoo_symbol}",
                      params={"range": rng, "interval": interval},
                      headers=UA, timeout=TIMEOUT)
     r.raise_for_status()
@@ -173,7 +171,7 @@ def _yahoo(yahoo_symbol, interval="5m", limit=200, rng=None):
 
 
 def _stooq(stooq_symbol, interval="5m", limit=200):
-    r = requests.get("https://stooq.com/q/d/l/",
+    r = net.get("https://stooq.com/q/d/l/",
                      params={"s": stooq_symbol, "i": "d"}, headers=UA, timeout=TIMEOUT)
     r.raise_for_status()
     lines = r.text.strip().splitlines()[1:]

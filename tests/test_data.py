@@ -1,4 +1,5 @@
 import inspect as pyinspect
+import ssl
 import time
 import unittest
 from datetime import datetime, timezone
@@ -7,7 +8,7 @@ from unittest import mock
 import requests
 
 from tests.support import MARKET, reset, walk
-from chronos_trader import data_health, feeds
+from chronos_trader import data_health, feeds, net
 from chronos_trader.core import marketdata, security
 from chronos_trader.core.instruments import asset_of
 
@@ -115,6 +116,28 @@ class Sources(unittest.TestCase):
             self.assertEqual(len(feeds._cache), 10)              # the last ten minutes
             self.assertIn("hist:M49:1h:3000", feeds._cache)
             self.assertNotIn("hist:M0:1h:3000", feeds._cache)
+
+    def test_certificates_are_read_once_and_still_checked(self):
+        with mock.patch.object(net, "_context", None), mock.patch.object(
+                net, "create_urllib3_context", wraps=net.create_urllib3_context) as made:
+            c = net.context()
+            pools = [net._Adapter().poolmanager.connection_pool_kw for _ in range(3)]
+            self.assertEqual(made.call_count, 1)
+        self.assertTrue(all(p["ssl_context"] is c for p in pools))
+        self.assertEqual((c.verify_mode, c.check_hostname), (ssl.CERT_REQUIRED, True))
+        self.assertGreater(len(c.get_ca_certs()), 50)
+        conn = mock.Mock()
+        net._Adapter().cert_verify(conn, "https://example.test", True, None)
+        self.assertEqual((conn.cert_reqs, conn.ca_certs), ("CERT_REQUIRED", None))
+        own = requests.certs.where()                 # a list the PC's owner chose is still used
+        net._Adapter().cert_verify(conn, "https://example.test", own, None)
+        self.assertEqual(conn.ca_certs, own)
+
+    def test_quick_downloads_do_not_become_more_downloads(self):
+        with mock.patch.object(net.time, "monotonic", lambda: 1000.0):
+            self.assertEqual(net.pause(12, 60, 1000 - 20), 40)     # quick: wait for the minute
+            self.assertEqual(net.pause(12, 60, 1000 - 70), 12)     # slow: the usual rest
+            self.assertEqual(net.pause(5, 0, 1000 - 1), 5)
 
     def test_the_order_of_sources(self):
         names = lambda s, iv="1h": [p.name for p in feeds.chain(asset_of(s), iv)]
