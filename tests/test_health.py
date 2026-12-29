@@ -271,6 +271,15 @@ class Api(unittest.TestCase):
         self.assertEqual({j["job"] for j in s["jobs"]}, set(health.JOBS))
         self.assertNotIn(security.api_token(), json.dumps(s))
 
+    def test_the_two_accounts_are_shown_apart(self):
+        js = (Path(health.__file__).parent.parent / "webui" / "desk.js").read_text(encoding="utf-8")
+        screen = js[js.index("  portfolio: { name:"):js.index("  money: { name:")]
+        self.assertLess(screen.index("Paper account"), screen.index("mt5Account("))
+        mt5 = js[js.index("const mt5Account"):js.index("const cash0")]
+        self.assertIn("'closemt5'", mt5)                  # asks first, and goes to the broker
+        self.assertNotIn("'close'", mt5)
+        self.assertIn("MT5 is not answering", mt5)
+
     def test_every_screen_says_what_it_shows(self):
         ui = Path(health.__file__).parent.parent / "webui"
         js = (ui / "desk.js").read_text(encoding="utf-8")

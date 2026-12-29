@@ -11,6 +11,10 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
   price and setup rounds keep a minimum pace (a minute in eco mode, and 40 seconds), so
   the price sources are not asked more often. Prices, setups, stops and orders are the same.
 
+- Portfolio Performance also shows the MT5 demo account: equity, profit, open positions with
+  stop and target, and finished trades. It stands below the paper account and is never added
+  to it. When MT5 does not answer, the screen says so.
+
 ## 2026-12-28
 
 - Studies can use 2h, 3h and 12h candles, besides 4h. Bot TF does not offer them, and the

@@ -157,6 +157,20 @@ const moneyOf = (a, title) => h`<h3>${title}</h3>
   ${Math.abs(a.not_listed || 0) >= 0.05 ? h`<div class="note">The balance also holds ${cash(a.not_listed, a.currency)} that is not in the list of finished trades.</div>` : ''}
   ${moneyRows(a.periods, ['When it closed', r => words(r.name)], a.currency)}
   <details><summary>By market</summary>${moneyRows(a.markets, ['Market', r => h`<b>${r.symbol}</b>`], a.currency)}</details>`;
+/* the broker's demo account, laid out like the paper one */
+const mt5Account = (m, a, orders) => {
+  const opened = Object.fromEntries(orders.map(o => [o.id, (o.result || {}).created])), c = m.currency, some = m.positions.length || a.all.trades;
+  return h`<h3>${m.demo === false ? 'MT5 REAL account' : 'MT5 demo account'}</h3>
+    <p class="meta">${m.demo === false ? 'REAL money.' : 'The broker’s pretend money.'} You approve each order. Not part of the 30-trade paper test.</p>
+    ${m.ready ? '' : h`<div class="note">MT5 is not answering: ${m.why}. ${m.last_report ? `These numbers are from ${ago(m.last_report)}.` : ''}</div>`}
+    ${m.last_report ? h`<div class="tiles">${tile('equity', cash0(m.equity, c))}${tile('closed profit', cash(a.all.net, c))}
+      ${tile('open profit', cash(a.open_pnl, c))}${tile(`finished trades: ${a.all.won} won, ${a.all.lost} lost`, a.all.trades)}</div>` : ''}
+    ${some || m.last_report ? h`<h3>Open MT5 positions</h3>${table(m.positions, [['Position', p => h`${side(p.side)} <b>${p.symbol}</b>`], ['Quantity', p => fmt(p.qty), 1],
+      ['Entry', p => fmt(p.entry), 1], ['Stop', p => fmt(p.sl), 1], ['Target', p => fmt(p.tp), 1], ['Profit', p => sign(p.pnl), 1],
+      ['Opened', p => opened[p.id] ? ago(opened[p.id]) : '--'], ['', p => btn('Close', 'closemt5', p.id, 'danger')]], 'No open MT5 positions.')}` : ''}
+    ${mt5Results(m.results, c)}`;
+};
+const cash0 = (x, money) => x == null ? '--' : money === 'USD' ? '$' + num(x) : `${num(x)} ${money || ''}`;
 const symbols = () => WATCH.map(a => h`<option>${a.symbol}</option>`);
 const plan = c => h`${fmt(c.entry)} / <span class="down">${fmt(c.stop)}</span> /
   <span class="up">${fmt(c.targets.at(-1))}</span>`;
@@ -628,16 +642,19 @@ const S = {
         ['', s => s.status === 'ok' ? tag('ok', 'good') : tag('check', 'amber')]], 'No price series has been checked yet.')}` },
 
   portfolio: { name: 'Portfolio Performance', every: 10000,
-    top: () => h`<h2>Portfolio Performance</h2><p>The paper account.</p>`,
-    load: async () => [await api('analytics'), await (await fetch('/api/status')).json()],
-    view: ([d, s]) => h`<div class="tiles">${tile('balance', '$' + num(d.balance))}${tile('equity', '$' + num(d.equity))}
+    top: () => h`<h2>Portfolio Performance</h2><p>Two separate accounts, never added together: the paper account inside
+      Chronos, and your MT5 account at the broker.</p>`,
+    load: () => Promise.all([api('analytics'), fetch('/api/status').then(r => r.json()), api('overview'), api('money'), api('orders')]),
+    view: ([d, s, o, m, { orders }]) => h`<h3>Paper account</h3><p class="meta">Pretend money, only inside Chronos. Chronos opens these trades by itself.</p>
+      <div class="tiles">${tile('balance', '$' + num(d.balance))}${tile('equity', '$' + num(d.equity))}
         ${tile('started with', '$' + num(d.start_balance))}${tile('closed profit', usd(d.total_pnl))}
         ${tile('costs paid', '$' + num(d.costs))}${tile('deepest drop', d.overall.trades ? num(d.overall.max_drawdown_r, 1) + 'R' : '--')}</div>
       <h3>Closed profit over time, in dollars</h3>
       ${d.curve.length > 1 ? line(d.curve.map(p => p.pnl), { label: 'Closed profit over time in dollars', x: i => at(d.curve[i].t) })
         : none('The chart appears after two closed trades.')}
-      <h3>Open positions</h3>${table(s.open_positions, [['Position', p => h`${side(p.side)} <b>${p.symbol}</b>`], ['Quantity', p => fmt(p.qty), 1],
-        ['Entry', p => fmt(p.entry), 1], ['Profit', p => sign(p.pnl), 1], ['Opened', p => ago(p.opened)], ['', p => btn('Close', 'close', p.id, 'danger')]], 'No open positions.')}` },
+      <h3>Open paper positions</h3>${table(s.open_positions, [['Position', p => h`${side(p.side)} <b>${p.symbol}</b>`], ['Quantity', p => fmt(p.qty), 1],
+        ['Entry', p => fmt(p.entry), 1], ['Stop', p => fmt(p.sl), 1], ['Target', p => fmt(p.tp), 1], ['Profit', p => sign(p.pnl), 1], ['Opened', p => ago(p.opened)], ['', p => btn('Close', 'close', p.id, 'danger')]], 'No open positions.')}
+      ${o.safety.mt5_enabled || m.mt5.all.trades ? mt5Account(o.mt5, m.mt5, orders) : ''}` },
 
   money: { name: 'Profit & Loss', every: 10000,
     top: () => h`<h2>Profit &amp; Loss</h2><p>All the money made, all the money lost and what is left, after costs. Paper money and MT5
