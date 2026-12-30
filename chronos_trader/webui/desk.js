@@ -157,6 +157,12 @@ const moneyOf = (a, title) => h`<h3>${title}</h3>
   ${Math.abs(a.not_listed || 0) >= 0.05 ? h`<div class="note">The balance also holds ${cash(a.not_listed, a.currency)} that is not in the list of finished trades.</div>` : ''}
   ${moneyRows(a.periods, ['When it closed', r => words(r.name)], a.currency)}
   <details><summary>By market</summary>${moneyRows(a.markets, ['Market', r => h`<b>${r.symbol}</b>`], a.currency)}</details>`;
+/* MT5 reports each trade's profit, not its price, so the price is worked out from the profit.
+   An exchange rate of exactly 1 can also mean "not known": then no price is shown. */
+const mt5Price = (p, money) => {
+  const type = (p.meta || {}).asset_type, known = p.fx !== 1 || p.symbol.endsWith('USD') || !['forex', 'index'].includes(type);
+  return money === 'USD' && type && known && p.qty && p.fx ? p.entry + (p.side === 'BUY' ? 1 : -1) * p.pnl / (p.qty * p.fx) : null;
+};
 /* the broker's demo account, laid out like the paper one */
 const mt5Account = (m, a, orders) => {
   const opened = Object.fromEntries(orders.map(o => [o.id, (o.result || {}).created])), c = m.currency, some = m.positions.length || a.all.trades;
@@ -166,7 +172,8 @@ const mt5Account = (m, a, orders) => {
     ${m.last_report ? h`<div class="tiles">${tile('equity', cash0(m.equity, c))}${tile('closed profit', cash(a.all.net, c))}
       ${tile('open profit', cash(a.open_pnl, c))}${tile(`finished trades: ${a.all.won} won, ${a.all.lost} lost`, a.all.trades)}</div>` : ''}
     ${some || m.last_report ? h`<h3>Open MT5 positions</h3>${table(m.positions, [['Position', p => h`${side(p.side)} <b>${p.symbol}</b>`], ['Quantity', p => fmt(p.qty), 1],
-      ['Entry', p => fmt(p.entry), 1], ['Stop', p => fmt(p.sl), 1], ['Target', p => fmt(p.tp), 1], ['Profit', p => sign(p.pnl), 1],
+      ['Entry', p => fmt(p.entry), 1], ['Current', p => { const x = mt5Price(p, c); return x == null ? '--' : h`<b>${fmt(x)}</b>`; }, 1],
+      ['Stop', p => fmt(p.sl), 1], ['Target', p => fmt(p.tp), 1], ['Profit', p => sign(p.pnl), 1],
       ['Opened', p => opened[p.id] ? ago(opened[p.id]) : '--'], ['', p => btn('Close', 'closemt5', p.id, 'danger')]], 'No open MT5 positions.')}` : ''}
     ${mt5Results(m.results, c)}`;
 };
@@ -653,7 +660,8 @@ const S = {
       ${d.curve.length > 1 ? line(d.curve.map(p => p.pnl), { label: 'Closed profit over time in dollars', x: i => at(d.curve[i].t) })
         : none('The chart appears after two closed trades.')}
       <h3>Open paper positions</h3>${table(s.open_positions, [['Position', p => h`${side(p.side)} <b>${p.symbol}</b>`], ['Quantity', p => fmt(p.qty), 1],
-        ['Entry', p => fmt(p.entry), 1], ['Stop', p => fmt(p.sl), 1], ['Target', p => fmt(p.tp), 1], ['Profit', p => sign(p.pnl), 1], ['Opened', p => ago(p.opened)], ['', p => btn('Close', 'close', p.id, 'danger')]], 'No open positions.')}
+        ['Entry', p => fmt(p.entry), 1], ['Current', p => p.last ? h`<b>${fmt(p.last)}</b>` : '--', 1], ['Stop', p => fmt(p.sl), 1],
+        ['Target', p => fmt(p.tp), 1], ['Profit', p => sign(p.pnl), 1], ['Opened', p => ago(p.opened)], ['', p => btn('Close', 'close', p.id, 'danger')]], 'No open positions.')}
       ${o.safety.mt5_enabled || m.mt5.all.trades ? mt5Account(o.mt5, m.mt5, orders) : ''}` },
 
   money: { name: 'Profit & Loss', every: 10000,

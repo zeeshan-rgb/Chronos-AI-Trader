@@ -5,6 +5,9 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-30
 
+- Portfolio Performance shows the current price of every open trade, next to its entry. MT5
+  reports a trade's profit but not its price, so that price is worked out from the profit.
+
 - Much less processor use. Every price download read the whole list of trusted certificates
   from disk again; `chronos_trader/net.py` reads it once. A download takes about 21 ms of
   processor time instead of 592 ms (20 markets), and is checked as strictly as before. The

@@ -279,6 +279,9 @@ class Api(unittest.TestCase):
         self.assertIn("'closemt5'", mt5)                  # asks first, and goes to the broker
         self.assertNotIn("'close'", mt5)
         self.assertIn("MT5 is not answering", mt5)
+        for table in (screen, mt5):                       # where the price is now, next to where it began
+            self.assertLess(table.index("'Entry'"), table.index("'Current'"))
+            self.assertLess(table.index("'Current'"), table.index("'Stop'"))
 
     def test_every_screen_says_what_it_shows(self):
         ui = Path(health.__file__).parent.parent / "webui"
