@@ -186,7 +186,7 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
       <option value="max">MAX</option>
     </select>
     <label class="toggle" id="autoWrap" style="border:1px solid var(--border2);border-radius:3px;
-      padding:3px 8px"><input type="checkbox" id="autoTrade"/> <b>AUTO-TRADE (PAPER)</b></label>
+      padding:3px 8px"><input type="checkbox" id="autoTrade"/> <b id="autoName">AUTO-TRADE (PAPER)</b></label>
     <span class="dim" style="font-size:9px">CONF</span>
     <input type="number" id="minConf" style="width:52px" min="0" max="100" step="5"/>
     <span class="dim" style="font-size:9px" title="AUTO trades only place when the FULL council (all engines + Chronos + any online AI you added) total confidence is at least this">🎯 AUTO≥</span>
@@ -422,7 +422,7 @@ function drawTrades(p){
   p.lines.forEach(l=>{try{p.series.removePriceLine(l)}catch(e){}});
   p.lines=[]; const markers=[];
   if(!STATUS)return;
-  for(const pos of (STATUS.open_positions||[])){
+  for(const pos of shownPositions(STATUS)){
     if(pos.symbol!==p.sym)continue;
     const c=pos.side==='BUY'?'#20e397':'#ff4d67';
     p.lines.push(p.series.createPriceLine({price:pos.entry,color:c,lineWidth:2,
@@ -431,7 +431,7 @@ function drawTrades(p){
       lineStyle:2,axisLabelVisible:true,title:'TP'}));
     p.lines.push(p.series.createPriceLine({price:pos.sl,color:'#ff4d67',lineWidth:1,
       lineStyle:2,axisLabelVisible:true,title:pos.be_moved?'SL(BE)':'SL'}));
-    markers.push({time:Math.floor(pos.opened),position:pos.side==='BUY'?'belowBar':'aboveBar',
+    if(pos.opened)markers.push({time:Math.floor(pos.opened),position:pos.side==='BUY'?'belowBar':'aboveBar',
       color:c,shape:pos.side==='BUY'?'arrowUp':'arrowDown',text:pos.side});
   }
   const fs=STATUS.final_setup;
@@ -468,20 +468,23 @@ async function refreshStatus(){
       analysis:Object.fromEntries(Object.entries(an.analysis||{}).map(
         ([k,v])=>[k,{dir:v.verdict.direction,conf:v.verdict.confidence}]))};
     SIGNALS=sig;
-    /* top bar */
-    $('k-bal').textContent='$'+Number(s.balance).toLocaleString(undefined,{minimumFractionDigits:2});
-    $('k-eq').textContent='$'+Number(s.equity).toLocaleString(undefined,{minimumFractionDigits:2});
-    const pnl=s.equity-s.balance;
+    /* top bar: the account that automatic trades use */
+    const M=s.main||{account:'paper',balance:s.balance,equity:s.equity,positions:s.open_positions};
+    const money=x=>x==null?'—':'$'+Number(x).toLocaleString(undefined,{minimumFractionDigits:2});
+    $('k-bal').textContent=money(M.balance);
+    $('k-eq').textContent=money(M.equity);
+    const pnl=(M.equity||0)-(M.balance||0);
     $('k-eq').className='v '+(pnl>=0?'pos':'neg');
     $('k-pnl').textContent=(pnl>=0?'+':'')+pnl.toFixed(2);
     $('k-pnl').className='v '+(pnl>=0?'pos':'neg');
-    $('k-pos').textContent=s.open_positions.length;
+    $('k-pos').textContent=M.positions.length;
     $('k-sig').textContent=s.signals_waiting;
     $('k-brain').textContent=s.chronos.samples_trained;
     $('k-acc').textContent=s.chronos.accuracy!=null?s.chronos.accuracy+'%':'—';
     const openM=Object.values(act.markets||{}).filter(m=>m.open).length;
     $('k-open').textContent=openM+'/'+Object.keys(act.markets||{}).length;
     if(document.activeElement.tagName!=='INPUT'&&document.activeElement.tagName!=='SELECT'){
+      $('autoName').textContent=s.auto_account==='mt5'?'AUTO-TRADE (MT5 DEMO)':'AUTO-TRADE (PAPER)';
       $('autoTrade').checked=s.auto_trade;$('minConf').value=s.min_confidence;
       $('riskPct').value=s.risk_pct;$('botTf').value=s.interval;
       $('tradeCap').value=s.trade_capital>0?s.trade_capital:'';
@@ -495,7 +498,8 @@ async function refreshStatus(){
     let say=[];
     if(s.chronos.bootstrapping)say.push('Training my brain on history…');
     if(s.signals_waiting)say.push(`${s.signals_waiting} setup(s) ready to review.`);
-    if(s.open_positions.length)say.push(`Managing ${s.open_positions.length} live position(s) (${pnl>=0?'+':''}${pnl.toFixed(2)}).`);
+    if(M.account==='mt5'&&!M.ready)say.push('MT5 is not answering: '+M.why+'.');
+    if(M.positions.length)say.push(`${M.positions.length} open ${M.account==='mt5'?'MT5 demo':'paper'} trade(s) (${pnl>=0?'+':''}${pnl.toFixed(2)}).`);
     if(!say.length)say.push(`Scanning ${openM} open markets on ${s.interval} for the next setup…`);
     $('jsay').textContent='CHRONOS ▸ '+say.join(' ');
     renderSignals(sig,s);
@@ -550,19 +554,26 @@ async function placeTrade(sym){
   else toast('❌ '+(r.error||'could not prepare the order'));
 }
 
+/* MT5 trades first when automatic trades go there, then paper trades that are still open */
+const shownPositions=s=>s.main&&s.main.account==='mt5'
+  ?[...s.main.positions.map(p=>({...p,id:p.order_id,mt5:true})),...s.open_positions.map(p=>({...p,old:true}))]:s.open_positions;
 function renderPositions(s){
-  $('posCount').textContent=s.open_positions.length;
-  $('positions').innerHTML=s.open_positions.map(p=>`
+  const all=shownPositions(s);
+  $('posCount').textContent=all.length;
+  $('positions').innerHTML=all.map(p=>`
     <div class="posrow">
       <b class="${p.side==='BUY'?'up':'down'}" style="cursor:pointer"
-        onclick="openViewer('${p.symbol}')" title="open live chart">${p.side} ${p.symbol} 📈</b>
+        onclick="openViewer('${p.symbol}')" title="open live chart">${p.side} ${p.symbol} 📈</b>${p.old?' <span class="dim">paper</span>':''}
       <span class="dim"> @ ${fmt(p.entry)}</span>
       <span style="float:right" class="${p.pnl>=0?'up':'down'}">${p.pnl>=0?'+':''}${p.pnl.toFixed(2)}
-        <button class="danger" style="padding:1px 6px;font-size:9px;margin-left:6px"
-          onclick="closePos('${p.id}')">✕</button></span><br>
+        ${p.id?`<button class="danger" style="padding:1px 6px;font-size:9px;margin-left:6px"
+          onclick="${p.mt5?'closeMt5':'closePos'}('${p.id}')">✕</button>`:''}</span><br>
       <span class="dim" style="font-size:9.5px">TP ${fmt(p.tp)} · SL ${fmt(p.sl)}${p.be_moved?' 🛡BE':''} · qty ${fmt(p.qty)}</span>
     </div>`).join('')||'<span class="dim">flat — no exposure</span>';
 }
+async function closeMt5(id){if(!confirm('Close this MT5 position at the market price?'))return;
+  const r=await jpost('/api/v2/orders/'+encodeURIComponent(id)+'/close',{});
+  toast(r.error?'❌ '+r.error:'Close sent to MT5');refreshStatus();}
 async function closePos(id){const r=await jpost('/api/close/'+encodeURIComponent(id));
   toast(r.closed?'position closed':'❌ could not close: it may already be closed');refreshStatus();}
 
@@ -805,13 +816,13 @@ async function refreshViewer(){
     V.lines.forEach(l=>{try{V.series.removePriceLine(l)}catch(e){}});
     V.lines=[];const markers=[];
     if(STATUS){
-      for(const pos of (STATUS.open_positions||[])){
+      for(const pos of shownPositions(STATUS)){
         if(pos.symbol!==V.sym)continue;
         const c=pos.side==='BUY'?'#20e397':'#ff4d67';
         V.lines.push(V.series.createPriceLine({price:pos.entry,color:c,lineWidth:2,lineStyle:0,axisLabelVisible:true,title:pos.side+' ENTRY'}));
         V.lines.push(V.series.createPriceLine({price:pos.tp,color:'#20e397',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'TP'}));
         V.lines.push(V.series.createPriceLine({price:pos.sl,color:'#ff4d67',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:pos.be_moved?'SL(BE)':'SL'}));
-        markers.push({time:Math.floor(pos.opened),position:pos.side==='BUY'?'belowBar':'aboveBar',color:c,shape:pos.side==='BUY'?'arrowUp':'arrowDown',text:pos.side});
+        if(pos.opened)markers.push({time:Math.floor(pos.opened),position:pos.side==='BUY'?'belowBar':'aboveBar',color:c,shape:pos.side==='BUY'?'arrowUp':'arrowDown',text:pos.side});
       }
       const fs=STATUS.final_setup;
       if(fs&&fs.symbol===V.sym&&fs.grade==='READY'){
@@ -936,7 +947,7 @@ async function setting(body,msg){
   document.activeElement.blur();refreshStatus();
 }
 $('autoTrade').onchange=()=>setting({auto_trade:$('autoTrade').checked},
-  $('autoTrade').checked?'🤖 AUTO-TRADE ON: confirmed setups that pass every risk rule are traded on PAPER only'
+  $('autoTrade').checked?'🤖 AUTO-TRADE ON: confirmed setups that pass every risk rule are traded with PRETEND money only'
     :'AUTO-TRADE off: every order waits for your approval');
 $('minConf').onchange=()=>setting({min_confidence:+$('minConf').value},'signal threshold saved');
 $('autoMinConf').onchange=()=>setting({auto_min_conf:+$('autoMinConf').value},'auto threshold saved');

@@ -435,6 +435,7 @@ class TradingEngine:
                                 "stop cannot be checked", "critical", asset["symbol"])
                     elif mh["open"]:
                         self._manage_positions(asset["symbol"], price, candles)
+                        self._follow_mt5(asset["symbol"], price)
                         self._check_pending_order(asset["symbol"], price)
                 except Exception as e:
                     self.log(f"price loop error {asset['symbol']}: {e}")
@@ -484,12 +485,30 @@ class TradingEngine:
             if changed:
                 self.pipeline.store.save_positions(self.broker.positions)
 
-    def _broken(self, p, long, price):
-        """Close when a long candle that ended after the entry closed beyond the
-        level that carried the setup."""
+    def _follow_mt5(self, symbol, price):
+        """The part of the exit rules that needs candles, for automatic MT5 trades.
+        The rest runs on the broker's own price (core/gateway.py, _mt5_follow)."""
+        from . import indicators as ind
+        g = self.pipeline.gateway
+        for o in g.mt5_followed(symbol):
+            snap = marketdata.load(asset_of(symbol), o["interval"])
+            if not snap.ok:
+                continue
+            p = o["track"] | {"symbol": symbol}
+            why = "Setup invalidated" if self._is_broken(p, snap) else \
+                "Early exit (council flipped)" if self._council_against(p, price) else ""
+            g.mt5_note(o["id"], ind.atr(snap.bars), why)
+
+    @staticmethod
+    def _is_broken(p, long):
+        """A long candle that ended after the entry closed beyond the level that
+        carried the setup."""
         inv, d = (p.get("plan") or {}).get("invalidation"), 1 if p["side"] == "BUY" else -1
-        if not inv or long.bar_close <= p.get("opened", 0) \
-                or (long.bars[-1]["c"] - inv) * d >= 0:
+        return bool(inv) and long.bar_close > p.get("opened", 0) \
+            and (long.bars[-1]["c"] - inv) * d < 0
+
+    def _broken(self, p, long, price):
+        if not self._is_broken(p, long):
             return False
         return self._fill(p, [{"price": price, "fraction": 1.0, "final": True,
                                "reason": "Setup invalidated"}])
@@ -535,18 +554,21 @@ class TradingEngine:
             self.pipeline.on_moved(p, f["reason"], p["sl"])
         return False
 
-    def _council_exit(self, p, price):
-        """Leave early when the council has turned strongly against a losing
-        trade. The council may close a trade; it can never open one alone."""
+    def _council_against(self, p, price):
+        """Has the council turned strongly against a losing trade? The council may
+        close a trade; it can never open one alone."""
         d = 1 if p["side"] == "BUY" else -1
         move = (price - p["entry"]) * d
         an = self.last_analysis.get(p["symbol"])
         if not an or time.time() - an["ts"] >= 240 or not (an.get("data") or {}).get("ok"):
-            return
+            return False
         v = an["verdict"]
         opposite = (v["direction"] == "DOWN") == (d == 1)
-        if opposite and v["confidence"] >= 55 \
-                and move <= -0.25 * abs(p["entry"] - p["initial_sl"]):
+        return opposite and v["confidence"] >= 55 \
+            and move <= -0.25 * abs(p["entry"] - p["initial_sl"])
+
+    def _council_exit(self, p, price):
+        if self._council_against(p, price):
             self._fill(p, [{"price": price, "fraction": 1.0, "final": True,
                             "reason": "Early exit (council flipped)"}])
 
@@ -1045,7 +1067,8 @@ class TradingEngine:
                 "signals_waiting": len(waiting),
                 "signals_scanned": self.signals_scanned,
                 "counters": dict(self.counters),
-                "auto_trade": self.auto_trade,
+                "auto_trade": self.auto_trade, "auto_account": config.AUTO_ACCOUNT,
+                "main": copy.deepcopy(self.pipeline.gateway.main()),
                 "mode": "LIVE" if config.live_allowed() else "PAPER",
                 "killed": self.pipeline.gateway.killed(),
                 "day_pnl": round(self.day_pnl, 2), "week_pnl": round(self.week_pnl, 2),

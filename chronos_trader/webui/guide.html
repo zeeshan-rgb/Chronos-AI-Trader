@@ -35,17 +35,17 @@ money. It is a learning tool. It does not promise a profit.</p>
 <h2 id="day">What to do each day</h2>
 <ol>
 <li>Open a Command Prompt, type <b>chronos start</b> and leave that window open.</li>
-<li>Tick <b>AUTO-TRADE (PAPER)</b>. It switches off every time Chronos restarts.</li>
+<li>Tick <b>AUTO-TRADE (MT5 DEMO)</b>. It switches off every time Chronos restarts.</li>
 <li>Once or twice a day, look at <b>Trade Journal</b> for results and <b>Portfolio Performance</b> for open trades.</li>
 <li>To stop, press <b>Ctrl+C</b> in the Command Prompt window.</li>
-<li>If Chronos crashes, it starts again by itself after 10 seconds, and the details go to <b>data_store\crash.log</b>. Tick <b>AUTO-TRADE (PAPER)</b> again afterwards. After 5 crashes in 30 minutes it stops trying.</li>
+<li>If Chronos crashes, it starts again by itself after 10 seconds, and the details go to <b>data_store\crash.log</b>. Tick <b>AUTO-TRADE (MT5 DEMO)</b> again afterwards. After 5 crashes in 30 minutes it stops trying.</li>
 <li>Closing the lid puts the laptop to sleep, and Chronos pauses. To keep it running, set <b>Change what closing the lid does</b> to <b>Do nothing</b> when plugged in.</li>
 </ol>
 
 <h2 id="words">Six words to know</h2>
 <div class="wrap"><table>
 <tr><th>Word</th><th>Simple meaning</th></tr>
-<tr><td>Paper trade</td><td>A practice trade with pretend money, like a flight simulator for a pilot.</td></tr>
+<tr><td>MT5 demo trade</td><td>A practice trade with the broker's pretend money, like a flight simulator for a pilot.</td></tr>
 <tr><td>BUY</td><td>You earn if the price goes up. Buy a phone for $100, sell it for $120.</td></tr>
 <tr><td>SELL</td><td>You earn if the price goes down. Borrow a phone, sell it for $120, buy one back for $100 and return it. You keep $20.</td></tr>
 <tr><td>Target</td><td>The price where Chronos takes the profit and closes.</td></tr>
@@ -73,7 +73,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>Layout</td><td>How many charts you see. Only changes the view.</td><td>Any</td></tr>
 <tr><td>Bot TF</td><td>Candle size that Chronos trades on. 5m means each candle on the chart is 5 minutes. On longer candles the moves are bigger, so costs take a smaller share. On 1d a new setup can appear once a day per market, trades stay open for days or weeks, and shares are not closed at the end of the day. 1 week and 1 month work the same way but much slower: a new setup needs a whole week or month to be confirmed, trades can last for months or years, and there is little past data to judge them by.</td><td>1d</td></tr>
 <tr><td>Perf</td><td>How hard the PC works. MAX scans fastest but runs hotter. ECO is slower and cooler.</td><td>ECO on a laptop</td></tr>
-<tr><td>Auto-trade</td><td>Lets Chronos open paper trades by itself. It never uses real money.</td><td>On, for the test</td></tr>
+<tr><td>Auto-trade</td><td>Lets Chronos open trades on your MT5 demo account by itself. It never uses real money.</td><td>On, for the test</td></tr>
 <tr><td>Conf</td><td>How sure the AI Council must be before it shows a signal.</td><td>65</td></tr>
 <tr><td>Auto&ge;</td><td>How sure the council must be before its signal is traded automatically. Scanner setups do not use this; they have their own score.</td><td>75</td></tr>
 <tr><td>Risk%</td><td>The most one trade may lose at its stop. 1% of $10,000 is $100. Often it is less, because one trade may use only a third of the account.</td><td>1 or lower</td></tr>
@@ -171,9 +171,9 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>Stop rule</td><td>How to set the stop. <b>From the setup</b>: Chronos decides. <b>ATR multiple</b>: based on how much the price usually moves. <b>Percent</b>: for example 1% away. <b>Exact price</b>: you type it.</td></tr>
 <tr><td>Stop value</td><td>The number for that rule, such as 1 for 1%.</td></tr>
 <tr><td>Target in R</td><td>How much to aim for. 2 means twice what you risk. What you type here always wins.</td></tr>
-<tr><td>Time Machine and the target</td><td>Chronos plays this trade out 2,000 times with different targets and shows which one did best. <b>Report only</b>: it just tells you. <b>Used for paper trades</b>: it sets that target. The stop loss is never changed by it.</td></tr>
+<tr><td>Time Machine and the target</td><td>Chronos plays this trade out 2,000 times with different targets and shows which one did best. <b>Report only</b>: it just tells you. <b>Used for automatic trades</b>: it sets that target. The stop loss is never changed by it.</td></tr>
 <tr><td>Time limit, minutes</td><td>Close the trade after this time, whatever happens.</td></tr>
-<tr><td>Send to</td><td><b>Paper</b> is pretend money inside Chronos. <b>MT5 demo</b> sends the order to your MetaTrader 5 practice account. You still approve it, and automatic trades never go to MT5.</td></tr>
+<tr><td>Send to</td><td><b>MT5 demo</b> sends the order to your MetaTrader 5 practice account. You approve an order you prepare yourself; automatic trades do not ask.</td></tr>
 <tr><td>Prepare order</td><td>Makes the order and opens Order Approval. It does not trade yet.</td></tr>
 <tr><td>Open positions table</td><td>Below the form: the stop, target and closing time of each open trade.</td></tr>
 </table></div>
@@ -217,7 +217,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 <p>Five trades can really be one big bet. This screen shows which open trades move alike and what a sudden bad day would cost. The numbers are estimates from past prices.</p>
 <div class="wrap"><table>
 <tr><th>What you see</th><th>What it means</th></tr>
-<tr><td>Trades as one portfolio</td><td>All your open trades looked at together, for the paper account and the MT5 demo.</td></tr>
+<tr><td>Trades as one portfolio</td><td>All your open trades looked at together.</td></tr>
 <tr><td>Pairs that are really one bet</td><td>Pairs of open trades that have moved 70% alike or more over the last year. If one loses, the other probably loses too.</td></tr>
 <tr><td>If every stop is hit</td><td>What you would lose if all stops closed at exactly their price.</td></tr>
 <tr><td>Worst day of the past year</td><td>Your open trades, replayed through each day of the last year. This is the worst day, without stops.</td></tr>
@@ -259,7 +259,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>Size limited by</td><td>Which rule set the size. "Free margin" means there was not much free money left.</td></tr>
 <tr><td>Takes 50% off at 0.7R</td><td>Sells half when the profit reaches 0.7 times the risk, then moves the stop to the starting price. "Trails" means the stop follows the price to protect the profit.</td></tr>
 <tr><td>Risk check: 17 of 20 rules</td><td>17 rules passed and 3 failed. Even one failure blocks the trade. Click to read them all.</td></tr>
-<tr><td>Approve / Decline</td><td>Place the paper trade, or throw it away. Blocked orders have no Approve button.</td></tr>
+<tr><td>Approve / Decline</td><td>Send the order, or throw it away. Blocked orders have no Approve button.</td></tr>
 </table></div>
 <div class="box"><b>Example.</b> SELL DOGEUSDT was blocked for three reasons. The possible win was only 0.68 times the possible loss. A DOGE trade was already open. And there would be 3 similar crypto trades, which is too many of one kind.</div>
 <h3 id="history">History: the story of one trade</h3>
@@ -280,7 +280,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><th>What you see</th><th>What it means</th></tr>
 <tr><td>Updated</td><td>When it last changed.</td></tr>
 <tr><td>Order</td><td>BUY or SELL, and the market.</td></tr>
-<tr><td>Where</td><td>Paper means pretend money.</td></tr>
+<tr><td>Where</td><td>The account the order went to: mt5.</td></tr>
 <tr><td>State</td><td><b>Filled</b>: the trade opened. <b>Blocked</b>: a safety rule refused it. <b>Closed</b>: the trade is finished.</td></tr>
 <tr><td>Quantity</td><td>How many units. 0 means nothing was traded.</td></tr>
 <tr><td>Asked</td><td>The price Chronos wanted.</td></tr>
@@ -319,7 +319,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 <p>A school report for each kind of trade. It is not useful until about 30 trades have finished.</p>
 <div class="wrap"><table>
 <tr><th>What you see</th><th>What it means</th></tr>
-<tr><td>Progress of the paper run</td><td>How many trades have finished on each timeframe, out of the 30 needed. Only the row marked <b>now</b> is the current test. Click <b>Show</b> to see the results of another one.</td></tr>
+<tr><td>Progress of the MT5 demo run</td><td>How many trades have finished on each timeframe, out of the 30 needed. Only the row marked <b>now</b> is the current test. Click <b>Show</b> to see the results of another one.</td></tr>
 <tr><td>Trades, Won</td><td>How many finished, and how many of them made money.</td></tr>
 <tr><td>Average result</td><td>The usual result of one trade. -0.63R means it lost 63% of what it risked.</td></tr>
 <tr><td>95% range of the average</td><td>Where the true average probably is. If it goes from below 0 to above 0, nobody can say yet if it works.</td></tr>
@@ -384,7 +384,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>The calendar is missing</td><td>Chronos cannot see big events, so it may not stop trades before them. Check the news yourself.</td></tr>
 </table></div>
 <h3 id="india">Indian Markets: NSE at a glance</h3>
-<p>This screen is only for looking. NSE does not allow its figures in paper trading, so nothing here changes what Chronos trades. It is off until you add <b>NSE_VIEW=true</b> to the .env file.</p>
+<p>This screen is only for looking. NSE does not allow its figures in practice trading, so nothing here changes what Chronos trades. It is off until you add <b>NSE_VIEW=true</b> to the .env file.</p>
 <div class="wrap"><table>
 <tr><th>What you see</th><th>What it means</th></tr>
 <tr><td>Delayed 1-3 min, closing price, old</td><td>How fresh the figure is. "Closing price" is the last price of the finished day.</td></tr>
@@ -410,7 +410,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>check</td><td>Something is missing, damaged, late, in the wrong order or disagrees. Look at that row.</td></tr>
 </table></div>
 <h3 id="portfolio">Portfolio Performance: your accounts</h3>
-<p>Like a bank statement. The paper account is on top: Chronos opens those trades by itself. Your MT5 demo account is below it: you approve each of those orders. The two are never added together.</p>
+<p>Like a bank statement. It shows your MT5 demo account: Chronos opens those trades by itself, and you can also send your own.</p>
 <div class="wrap"><table>
 <tr><th>What you see</th><th>What it means</th></tr>
 <tr><td>Balance</td><td>Money after finished trades.</td></tr>
@@ -421,10 +421,10 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>Deepest drop</td><td>The biggest fall from a high point, in R.</td></tr>
 <tr><td>Quantity</td><td>How many units you hold.</td></tr>
 <tr><td>Entry</td><td>The price where the trade started.</td></tr>
-<tr><td>Current</td><td>The latest price. While that market is closed, it is the last price before it closed. For an MT5 trade it is worked out from the profit the broker reports.</td></tr>
+<tr><td>Current</td><td>The latest price. While that market is closed, it is the last price before it closed. For an MT5 trade it is the broker's price.</td></tr>
 <tr><td>Stop and target</td><td>The trade closes by itself at either price.</td></tr>
 <tr><td>Profit</td><td>What it would make or lose if closed now.</td></tr>
-<tr><td>Close</td><td>Ends that trade now. A paper trade closes at once; for an MT5 trade you are asked first. During the test, let Chronos do it.</td></tr>
+<tr><td>Close</td><td>Ends that trade now. You are asked first. During the test, let Chronos do it.</td></tr>
 </table></div>
 <div class="box"><b>Example.</b> SELL GLD, 30 shares, entry 332.165, profit +6.41. The gold fund has fallen a little since the sale, so the trade is $6.41 up.</div>
 <h3 id="money">Profit &amp; Loss: money made and money lost</h3>
@@ -437,7 +437,6 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><td>Open now, not counted yet</td><td>What the open trades would make or lose if closed now. It changes until they close.</td></tr>
 <tr><td>Today, this week, this month, all time</td><td>The same totals by the day the trade closed. A week starts on Monday.</td></tr>
 <tr><td>By market</td><td>Which markets made money and which lost it. The worst is first.</td></tr>
-<tr><td>Paper and MT5 demo</td><td>Two separate practice accounts. They are never added together.</td></tr>
 </table></div>
 <div class="box"><b>Example.</b> Profit +$100, loss -$90, result +$10. The trades won more than they lost, but only just.</div>
 <h3 id="journal">Trade Journal: finished trades</h3>
@@ -461,7 +460,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 <tr><th>What you see</th><th>What it means</th></tr>
 <tr><td>Look at this, problem</td><td>Something needs you. The worst is at the top.</td></tr>
 <tr><td>Memory left on the PC</td><td>When this reaches zero, programs crash, Chronos too. Close programs you do not need and free space on drive C.</td></tr>
-<tr><td>PC awake since Chronos started</td><td>Shows how long the PC slept. While it sleeps, nobody watches your paper stops, so a loss can be bigger than planned.</td></tr>
+<tr><td>PC awake since Chronos started</td><td>Shows how long the PC slept. While it sleeps, no trade is opened or closed early. The stop and target still work at the broker.</td></tr>
 <tr><td>Background jobs</td><td>The parts of Chronos that work on their own. "Stuck" means one has gone quiet for too long: restart Chronos.</td></tr>
 <tr><td>Starts and crashes</td><td>When Chronos started or stopped by accident. After any start, auto-trade is off until you tick it.</td></tr>
 <tr><td>History</td><td>"Unchanged" means nobody edited the record of what happened.</td></tr>
@@ -503,7 +502,7 @@ money. It is a learning tool. It does not promise a profit.</p>
 
 <h2 id="story">One trade from start to finish</h2>
 <div class="box">
-<p>This was a real paper trade in GLD, a fund that follows the gold price.</p>
+<p>This was a real practice trade in GLD, a fund that follows the gold price.</p>
 <ol>
 <li><b>Found:</b> the price was falling, rose a little, then turned down again.</li>
 <li><b>Checked:</b> the next candle agreed and every risk rule passed.</li>
@@ -518,17 +517,21 @@ small for the risk.</p>
 
 <h2 id="mt5">MT5 demo run</h2>
 <p>This checks that Chronos and MetaTrader 5 work together: orders, stops, targets and matching positions. It uses
-practice money. Only orders you approve go to MT5; automatic trades stay on paper.</p>
+practice money.</p>
+<p>With <b>AUTO-TRADE (MT5 DEMO)</b> ticked, Chronos opens trades there without asking you each time. It also closes
+a part at a profit, moves the stop closer and leaves early. MT5 must be open for that; the stop and the target
+stay at the broker and work even when the laptop is off. Markets your broker does not offer are skipped. It never does this
+on a real account.</p>
+<p><b>To send one trade yourself:</b></p>
 <ol>
 <li>Keep <b>MetaTrader 5</b> open next to Chronos, with <b>ChronosBridge</b> on one chart and <b>Algo Trading</b> on.</li>
-<li>A few times a day, open <b>Exit Planner</b>. Pick a <b>currency pair</b> from <b>Confirmed setup</b>, for example EURUSD or CADCHF.
-Shares do not work with MT5 here.</li>
+<li>A few times a day, open <b>Exit Planner</b>. Pick a <b>currency pair</b> from <b>Confirmed setup</b>, for example EURUSD or CADCHF.</li>
 <li>Set <b>Send to</b> to <b>MT5 demo</b> and click <b>Prepare order</b>. If it is blocked for <b>reward to risk</b>, type <b>2</b> in
 <b>Target in R</b> and prepare it again.</li>
 <li>In <b>Order Approval</b>, check it says <b>PASS</b>, then click <b>Approve this order</b> within 3 minutes.</li>
 <li>Look at MT5's <b>Trade</b> tab: the position appears with its stop and target. MT5 closes it at one of them.</li>
 </ol>
-<p>Every order is cut to 0.10 lots in MT5. "no fresh price" or "price left the approved band" means the bridge said no
+<p>A currency order is cut to 0.10 lots in MT5, and any other order to about $5,000. "no fresh price" or "price left the approved band" means the bridge said no
 because the price was not right at that moment; try another setup. The Monday review counts these trades.</p>
 
 <h2 id="care">Be careful</h2>

@@ -145,7 +145,7 @@ const mt5Results = (r, money) => r && r.closed ? h`<h3>Finished MT5 trades</h3>
   ${table(r.trades, [['Trade', t => h`${side(t.side)} <b>${t.symbol}</b> <span class="meta">${words(t.strategy)}</span>`], ['Opened', t => at(t.opened_at)],
     ['Closed', t => at(t.closed_at)], ['Entry', t => fmt(t.entry), 1], ['Exit', t => fmt(t.price), 1], ['Why it closed', t => t.reason || '--'],
     ['Result', t => sign(t.pnl), 1], ['In R', t => sign(t.r, 2, 'R'), 1], ['', t => btn('History', 'trace', t.trace_id)]], '')}
-  <p class="meta">As MT5 reported it, with swap and commission. These trades are not in the paper results.</p>` : '';
+  <p class="meta">As MT5 reported it, with swap and commission.</p>` : '';
 const cash = (x, money) => h`<span class="${x > 0 ? 'up' : x < 0 ? 'down' : ''}">${x == null ? '--' : money === 'USD' ? usd(x) : signed(x) + ' ' + (money || '')}</span>`;
 const moneyRows = (rows, first, money) => table(rows, [first, ['Trades', r => r.trades, 1], ['Won', r => r.won, 1], ['Lost', r => r.lost, 1],
   ['Profit made', r => cash(r.profit, money), 1], ['Loss', r => cash(r.loss, money), 1], ['Result', r => h`<b>${cash(r.net, money)}</b>`, 1]], 'No finished trades yet.');
@@ -157,17 +157,18 @@ const moneyOf = (a, title) => h`<h3>${title}</h3>
   ${Math.abs(a.not_listed || 0) >= 0.05 ? h`<div class="note">The balance also holds ${cash(a.not_listed, a.currency)} that is not in the list of finished trades.</div>` : ''}
   ${moneyRows(a.periods, ['When it closed', r => words(r.name)], a.currency)}
   <details><summary>By market</summary>${moneyRows(a.markets, ['Market', r => h`<b>${r.symbol}</b>`], a.currency)}</details>`;
-/* MT5 reports each trade's profit, not its price, so the price is worked out from the profit.
+/* An older bridge reports each trade's profit, not its price, so the price is worked out from the profit.
    An exchange rate of exactly 1 can also mean "not known": then no price is shown. */
 const mt5Price = (p, money) => {
+  if (p.price) return p.price;                       // bridge 2.20 and newer send it
   const type = (p.meta || {}).asset_type, known = p.fx !== 1 || p.symbol.endsWith('USD') || !['forex', 'index'].includes(type);
   return money === 'USD' && type && known && p.qty && p.fx ? p.entry + (p.side === 'BUY' ? 1 : -1) * p.pnl / (p.qty * p.fx) : null;
 };
 /* the broker's demo account, laid out like the paper one */
-const mt5Account = (m, a, orders) => {
+const mt5Account = (m, a, orders, auto) => {
   const opened = Object.fromEntries(orders.map(o => [o.id, (o.result || {}).created])), c = m.currency, some = m.positions.length || a.all.trades;
   return h`<h3>${m.demo === false ? 'MT5 REAL account' : 'MT5 demo account'}</h3>
-    <p class="meta">${m.demo === false ? 'REAL money.' : 'The broker’s pretend money.'} You approve each order. Not part of the 30-trade paper test.</p>
+    <p class="meta">${m.demo === false ? 'REAL money.' : 'The broker’s pretend money.'} ${auto ? `Chronos opens these trades by itself: ${m.results.auto} of 30 finished.` : 'You approve each order. Not part of the 30-trade paper test.'}</p>
     ${m.ready ? '' : h`<div class="note">MT5 is not answering: ${m.why}. ${m.last_report ? `These numbers are from ${ago(m.last_report)}.` : ''}</div>`}
     ${m.last_report ? h`<div class="tiles">${tile('equity', cash0(m.equity, c))}${tile('closed profit', cash(a.all.net, c))}
       ${tile('open profit', cash(a.open_pnl, c))}${tile(`finished trades: ${a.all.won} won, ${a.all.lost} lost`, a.all.trades)}</div>` : ''}
@@ -177,6 +178,22 @@ const mt5Account = (m, a, orders) => {
       ['Opened', p => opened[p.id] ? ago(opened[p.id]) : '--'], ['', p => btn('Close', 'closemt5', p.id, 'danger')]], 'No open MT5 positions.')}` : ''}
     ${mt5Results(m.results, c)}`;
 };
+const paperJournal = d => h`<div class="tiles">${tile('trades', d.stats.total)}${tile('won', d.stats.wins)}${tile('lost', d.stats.losses)}
+        ${tile('total', usd(d.stats.total_pnl))}</div>
+      ${table(d.journal, [['Closed', t => at(t.closed_at)], ['Trade', t => h`${side(t.side)} <b>${t.symbol}</b>`],
+        ['Entry', t => fmt(t.entry_price), 1], ['Exit', t => fmt(t.exit_price), 1], ['Result', t => sign(t.pnl), 1],
+        ['R', t => t.r_multiple == null ? '--' : signed(t.r_multiple), 1], ['Costs', t => t.costs == null ? '--' : num(t.costs), 1],
+        ['Why it closed', t => h`${t.close_reason}<div class="meta">${t.close_explanation}</div>`], ['By', t => t.placed_by]], 'No closed trades yet.')}`;
+const paperAccount = (d, s, old) => h`<h3>${old ? 'Old paper account' : 'Paper account'}</h3><p class="meta">Pretend money, only inside Chronos. ${old
+        ? 'No new automatic trades: those go to MT5. The open ones run until they close.' : 'Chronos opens these trades by itself.'}</p>
+      <div class="tiles">${tile('balance', '$' + num(d.balance))}${tile('equity', '$' + num(d.equity))}
+        ${tile('started with', '$' + num(d.start_balance))}${tile('closed profit', usd(d.total_pnl))}
+        ${tile('costs paid', '$' + num(d.costs))}${tile('deepest drop', d.overall.trades ? num(d.overall.max_drawdown_r, 1) + 'R' : '--')}</div>
+      ${d.curve.length > 1 ? h`<h3>Closed profit over time, in dollars</h3>${line(d.curve.map(p => p.pnl), { label: 'Closed profit over time in dollars', x: i => at(d.curve[i].t) })}`
+        : old ? '' : h`<h3>Closed profit over time, in dollars</h3>${none('The chart appears after two closed trades.')}`}
+      <h3>Open paper positions</h3>${table(s.open_positions, [['Position', p => h`${side(p.side)} <b>${p.symbol}</b>`], ['Quantity', p => fmt(p.qty), 1],
+        ['Entry', p => fmt(p.entry), 1], ['Current', p => p.last ? h`<b>${fmt(p.last)}</b>` : '--', 1], ['Stop', p => fmt(p.sl), 1],
+        ['Target', p => fmt(p.tp), 1], ['Profit', p => sign(p.pnl), 1], ['Opened', p => ago(p.opened)], ['', p => btn('Close', 'close', p.id, 'danger')]], 'No open positions.')}`;
 const cash0 = (x, money) => x == null ? '--' : money === 'USD' ? '$' + num(x) : `${num(x)} ${money || ''}`;
 const symbols = () => WATCH.map(a => h`<option>${a.symbol}</option>`);
 const plan = c => h`${fmt(c.entry)} / <span class="down">${fmt(c.stop)}</span> /
@@ -203,7 +220,7 @@ function simResult(s) {
 
 const targetNote = (t, mode) => !t ? '' : t.status !== 'ok' ? h`<div class="meta">Time Machine and the target: no choice, ${t.why}. The usual target stays.</div>`
   : h`<details><summary>Time Machine and the target: ${t.best === t.today ? h`keeps ${num(t.today)}R` : h`<b>${num(t.best)}R</b> instead of ${num(t.today)}R`}
-    ${t.best === t.today ? '' : mode === 'auto' ? tag('used for paper trades', 'info') : tag('report only', 'amber')}</summary>
+    ${t.best === t.today ? '' : mode === 'auto' ? tag('used for automatic trades', 'info') : tag('report only', 'amber')}</summary>
     ${table(t.rows, [['Target', r => `${num(r.r)}R${r.r === t.today ? ' (usual)' : ''}${r.r === t.best ? ' ✔' : ''}`], ['Reached', r => pct(r.reached, 1), 1],
       ['Average result', r => sign(r.average, 3, 'R'), 1], ['Against the usual', r => sign(r.gain, 3, 'R'), 1]], '')}
     <p class="meta">${num(t.runs, 0)} futures built from ${t.days} days of past candles, ${t.candles} candles ahead, with the usual partial exits and the same stop.
@@ -340,13 +357,19 @@ const S = {
       if (el && document.activeElement !== el) { const was = el.value;
         el.innerHTML = put(ok.length ? ok.map(c => h`<option value="${c.id}">${c.symbol} ${c.direction} ${words(c.strategy)}</option>`)
           : h`<option value="">none confirmed</option>`); if (ok.some(c => c.id === was)) el.value = was; }
-      const now = el && ok.find(c => c.id === el.value);
-      return h`${regions()}${now ? h`${indiaNote(now.india)}${targetNote(now.target_check, d.targets)}` : ''}<h3>Open paper positions and their exits</h3>${table(s.open_positions, [
+      const now = el && ok.find(c => c.id === el.value), auto = s.auto_account === 'mt5';
+      const pick = auto && $('x-a') && $('x-a').querySelector('[value=paper]'); if (pick) pick.remove();
+      return h`${regions()}${now ? h`${indiaNote(now.india)}${targetNote(now.target_check, d.targets)}` : ''}
+        ${auto ? h`<h3>Open MT5 positions and their exits</h3>${table(s.main.positions, [['Position', p => h`${side(p.side)} <b>${p.symbol}</b>`],
+          ['Entry', p => fmt(p.entry), 1], ['Stop now', p => fmt(p.sl), 1], ['Target', p => fmt(p.tp), 1], ['Left', p => fmt(p.qty), 1], ['Profit', p => sign(p.pnl), 1],
+          ['Stop at entry', p => p.be_moved ? 'yes' : 'no'], ['Followed by', p => p.auto ? 'Chronos' : 'stop and target only'],
+          ['', p => p.order_id ? btn('Close', 'closemt5', p.order_id, 'danger') : '']], 'No open MT5 positions.')}` : ''}
+        ${auto && !s.open_positions.length ? '' : h`<h3>Open paper positions and their exits</h3>${table(s.open_positions, [
         ['Position', p => h`${side(p.side)} <b>${p.symbol}</b>`], ['Entry', p => fmt(p.entry), 1],
         ['Stop now', p => fmt(p.sl), 1], ['Target', p => fmt(p.tp), 1], ['Left', p => fmt(p.qty), 1],
         ['Profit', p => sign(p.pnl), 1], ['Stop at entry', p => p.be_moved ? 'yes' : 'no'],
         ['Closes by', p => p.plan && p.plan.flat_by ? at(p.plan.flat_by) : '--'],
-        ['', p => btn('Close', 'close', p.id, 'danger')]], 'No open positions.')}`; } },
+        ['', p => btn('Close', 'close', p.id, 'danger')]], 'No open positions.')}`}`; } },
 
   time: { name: 'Time Machine', every: 2500,
     top: () => h`<h2>Time Machine</h2><p>Replays the scanner and the live exit rules on past candles with costs,
@@ -482,7 +505,7 @@ const S = {
     load: async () => [await api('orders'), await api('overview')],
     view: ([d, o]) => h`${issues ? issues.length ? h`<div class="note">${list(issues.map(x => typeof x === 'string' ? x : x.issue || x.message || JSON.stringify(x)))}</div>`
         : h`<p>Orders and positions agree.</p>` : ''}
-      ${table(d.orders, [['Updated', x => ago(x.updated)], ['Order', x => h`${side(x.plan.side)} <b>${x.symbol}</b>`],
+      ${table(d.orders.filter(x => x.adapter === 'mt5' || o.safety.auto_account !== 'mt5'), [['Updated', x => ago(x.updated)], ['Order', x => h`${side(x.plan.side)} <b>${x.symbol}</b>`],
         ['Where', x => x.adapter], ['State', x => state(x.state)], ['Quantity', x => fmt((x.result || {}).fill_qty ?? x.size.qty), 1],
         ['Asked', x => fmt(x.plan.entry), 1], ['Filled', x => fmt((x.result || {}).fill_price), 1], ['Note', x => (x.result || {}).error || x.reason],
         ['', x => h`${btn('History', 'trace', x.trace_id)} ${x.adapter === 'mt5' && x.state === 'filled' ? btn('Close', 'closemt5', x.id, 'danger') : ''}`]],
@@ -506,11 +529,11 @@ const S = {
         ['Market', a => a.symbol], ['Message', a => a.message], ['', a => a.acked ? '' : tag('new', 'amber')]], 'No alerts yet.')}` },
 
   strategies: { name: 'Strategy Analytics', every: 10000,
-    top: () => h`<h2>Strategy Analytics</h2><p>Closed trades taken by the new pipeline, after costs. R is the result
+    top: () => h`<h2>Strategy Analytics</h2><p>Closed automatic trades, after costs. R is the result
       divided by the amount first risked.</p>`,
     load: async () => { const all = await api('analytics'), iv = frame || all.bot_interval;
       return !iv || iv === 'all' ? all : api('analytics?interval=' + encodeURIComponent(iv)); },
-    view: d => h`${d.by_interval ? h`<h3>Progress of the paper run</h3><p>Each timeframe is a test of its own, so its trades are counted separately.
+    view: d => h`${d.by_interval ? h`<h3>Progress of the ${d.account === 'mt5' ? 'MT5 demo' : 'paper'} run</h3><p>Each timeframe is a test of its own, so its trades are counted separately.
         Chronos now trades on ${d.bot_interval}.</p>
       ${table(Object.entries({ [d.bot_interval]: { trades: 0, won: 0, pnl: 0 }, ...d.by_interval }), [['Timeframe', r => h`<b>${r[0]}</b> ${r[0] === d.bot_interval ? tag('now', 'info') : ''}`],
         ['Closed trades', r => `${r[1].trades} of ${d.min_trades}`, 1], ['', r => h`<div class="meter"><i style="width:${Math.min(100, 100 * r[1].trades / d.min_trades)}%"></i></div>`],
@@ -649,40 +672,31 @@ const S = {
         ['', s => s.status === 'ok' ? tag('ok', 'good') : tag('check', 'amber')]], 'No price series has been checked yet.')}` },
 
   portfolio: { name: 'Portfolio Performance', every: 10000,
-    top: () => h`<h2>Portfolio Performance</h2><p>Two separate accounts, never added together: the paper account inside
-      Chronos, and your MT5 account at the broker.</p>`,
-    load: () => Promise.all([api('analytics'), fetch('/api/status').then(r => r.json()), api('overview'), api('money'), api('orders')]),
-    view: ([d, s, o, m, { orders }]) => h`<h3>Paper account</h3><p class="meta">Pretend money, only inside Chronos. Chronos opens these trades by itself.</p>
-      <div class="tiles">${tile('balance', '$' + num(d.balance))}${tile('equity', '$' + num(d.equity))}
-        ${tile('started with', '$' + num(d.start_balance))}${tile('closed profit', usd(d.total_pnl))}
-        ${tile('costs paid', '$' + num(d.costs))}${tile('deepest drop', d.overall.trades ? num(d.overall.max_drawdown_r, 1) + 'R' : '--')}</div>
-      <h3>Closed profit over time, in dollars</h3>
-      ${d.curve.length > 1 ? line(d.curve.map(p => p.pnl), { label: 'Closed profit over time in dollars', x: i => at(d.curve[i].t) })
-        : none('The chart appears after two closed trades.')}
-      <h3>Open paper positions</h3>${table(s.open_positions, [['Position', p => h`${side(p.side)} <b>${p.symbol}</b>`], ['Quantity', p => fmt(p.qty), 1],
-        ['Entry', p => fmt(p.entry), 1], ['Current', p => p.last ? h`<b>${fmt(p.last)}</b>` : '--', 1], ['Stop', p => fmt(p.sl), 1],
-        ['Target', p => fmt(p.tp), 1], ['Profit', p => sign(p.pnl), 1], ['Opened', p => ago(p.opened)], ['', p => btn('Close', 'close', p.id, 'danger')]], 'No open positions.')}
-      ${o.safety.mt5_enabled || m.mt5.all.trades ? mt5Account(o.mt5, m.mt5, orders) : ''}` },
+    top: () => h`<h2>Portfolio Performance</h2><p>Your trades and what they have made. Different accounts are never added together.</p>`,
+    load: () => Promise.all([api('analytics?account=paper'), fetch('/api/status').then(r => r.json()), api('overview'), api('money'), api('orders')]),
+    view: ([d, s, o, m, { orders }]) => { const auto = o.safety.auto_account === 'mt5';
+      const mt5 = auto || o.safety.mt5_enabled || m.mt5.all.trades ? mt5Account(o.mt5, m.mt5, orders, auto) : '', paper = () => paperAccount(d, s, auto);
+      // paper is switched off then: shown only until its last trade closes
+      return auto ? h`${mt5}${s.open_positions.length ? paper() : ''}` : h`${paper()}${mt5}`; } },
 
   money: { name: 'Profit & Loss', every: 10000,
-    top: () => h`<h2>Profit &amp; Loss</h2><p>All the money made, all the money lost and what is left, after costs. Paper money and MT5
-      demo money are separate accounts and are never added together.</p>`,
-    load: () => api('money'),
-    view: d => h`${moneyOf(d.paper, 'Paper account')}
-      ${d.mt5.all.trades || d.mt5.unknown || d.mt5.open_trades ? moneyOf(d.mt5, 'MT5 demo account') : h`<h3>MT5 demo account</h3>${none('No MT5 trades yet.')}`}` },
+    top: () => h`<h2>Profit &amp; Loss</h2><p>All the money made, all the money lost and what is left, after costs. Different
+      accounts are never added together.</p>`,
+    load: () => Promise.all([api('money'), api('overview')]),
+    view: ([d, o]) => { const auto = o.safety.auto_account === 'mt5', mt5 = d.mt5.all.trades || d.mt5.unknown || d.mt5.open_trades
+        ? moneyOf(d.mt5, 'MT5 demo account') : h`<h3>MT5 demo account</h3>${none('No MT5 trades yet.')}`;
+      return auto ? h`${mt5}`
+        : h`${moneyOf(d.paper, 'Paper account')}${mt5}`; } },
 
   journal: { name: 'Trade Journal', every: 10000,
     top: () => h`<h2>Trade Journal</h2>`,
-    load: async () => (await fetch('/api/journal')).json(),
-    view: d => h`<div class="tiles">${tile('trades', d.stats.total)}${tile('won', d.stats.wins)}${tile('lost', d.stats.losses)}
-        ${tile('total', usd(d.stats.total_pnl))}</div>
-      ${table(d.journal, [['Closed', t => at(t.closed_at)], ['Trade', t => h`${side(t.side)} <b>${t.symbol}</b>`],
-        ['Entry', t => fmt(t.entry_price), 1], ['Exit', t => fmt(t.exit_price), 1], ['Result', t => sign(t.pnl), 1],
-        ['R', t => t.r_multiple == null ? '--' : signed(t.r_multiple), 1], ['Costs', t => t.costs == null ? '--' : num(t.costs), 1],
-        ['Why it closed', t => h`${t.close_reason}<div class="meta">${t.close_explanation}</div>`], ['By', t => t.placed_by]], 'No closed trades yet.')}` },
+    load: () => Promise.all([fetch('/api/journal').then(r => r.json()), api('overview')]),
+    view: ([d, o]) => { const auto = o.safety.auto_account === 'mt5';
+      if (auto) return h`${mt5Results(o.mt5.results, o.mt5.currency) || none('No finished MT5 trades yet.')}`;
+      return paperJournal(d); } },
 
   system: { name: 'System Health', every: 10000,
-    top: () => h`<h2>System Health</h2><p>Is Chronos itself working? Paper trades are only watched while Chronos runs and the PC is awake.</p>`,
+    top: () => h`<h2>System Health</h2><p>Is Chronos itself working? Trades are only followed while Chronos runs and the PC is awake; an MT5 stop and target stay at the broker.</p>`,
     load: () => api('system'),
     view: d => { const S1 = { ok: 'good', warn: 'amber', bad: 'bad' }, gb = b => b == null ? '--' : b >= 2 ** 30 ? num(b / 2 ** 30, 1) + ' GB' : num(b / 2 ** 20, 0) + ' MB', m = d.memory;
       const n = d.checks.filter(c => c.state === 'bad' || c.state === 'warn').length;
@@ -716,8 +730,8 @@ const ABOUT = {
   council: [['saved', 'estimate']], skeptic: [['saved'], d => newest(d.recent.map(n => n.ts))],
   news: [['live', 'estimate'], d => newest(d.sources.map(s => s.last_ok))],
   india: [['look'], d => newest(((d.market || {}).records || []).map(r => r.ts))], data: [['live'], d => newest(d.series.map(s => s.checked))],
-  money: [['paper', 'saved'], d => d.ts],
-  portfolio: [['paper'], ([d]) => newest(d.curve.map(p => p.t))], journal: [['paper', 'saved'], d => newest(d.journal.map(t => +t.closed_at || 0))],
+  money: [['paper', 'saved'], ([d]) => d.ts],
+  portfolio: [['paper'], ([d]) => newest(d.curve.map(p => p.t))], journal: [['paper', 'saved'], ([d]) => newest(d.journal.map(t => +t.closed_at || 0))],
   system: [['live'], d => d.ts],
 };
 let loaded = 0, dataAt = null, failed = false;
@@ -846,7 +860,7 @@ async function overview() {
     const m = $('mode');
     m.className = s.killed ? 'halt' : '';
     m.textContent = s.killed ? `HALTED: ${s.killed}` : s.live_allowed ? 'REAL MONEY ALLOWED'
-      : `PAPER TRADING${s.auto_trade ? ', auto on' : ''}${s.mt5_enabled ? ', MT5 demo on' : ''}`;
+      : `${s.auto_account === 'mt5' ? 'PRETEND MONEY' : 'PAPER TRADING'}${s.auto_trade ? s.auto_account === 'mt5' ? ', auto on MT5 demo' : ', auto on' : ''}${s.mt5_enabled && s.auto_account !== 'mt5' ? ', MT5 demo on' : ''}`;
     if (!o.audit.intact) m.textContent += ', history was altered';
     if (o.save_error) m.textContent += ', saving failed';
     $('halt').innerHTML = put(s.killed ? btn('Resume trading', 'resume') : btn('■ Halt trading', 'halt', '', 'danger'));

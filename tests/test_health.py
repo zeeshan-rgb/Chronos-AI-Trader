@@ -274,12 +274,16 @@ class Api(unittest.TestCase):
     def test_the_two_accounts_are_shown_apart(self):
         js = (Path(health.__file__).parent.parent / "webui" / "desk.js").read_text(encoding="utf-8")
         screen = js[js.index("  portfolio: { name:"):js.index("  money: { name:")]
-        self.assertLess(screen.index("Paper account"), screen.index("mt5Account("))
-        mt5 = js[js.index("const mt5Account"):js.index("const cash0")]
+        self.assertIn("mt5Account(", screen)
+        self.assertIn("paper()", screen)                  # each on its own, whichever comes first
+        paper = js[js.index("const paperAccount"):js.index("const cash0")]
+        self.assertIn("'close'", paper)
+        self.assertNotIn("closemt5", paper)
+        mt5 = js[js.index("const mt5Account"):js.index("const paperJournal")]
         self.assertIn("'closemt5'", mt5)                  # asks first, and goes to the broker
         self.assertNotIn("'close'", mt5)
         self.assertIn("MT5 is not answering", mt5)
-        for table in (screen, mt5):                       # where the price is now, next to where it began
+        for table in (paper, mt5):                       # where the price is now, next to where it began
             self.assertLess(table.index("'Entry'"), table.index("'Current'"))
             self.assertLess(table.index("'Current'"), table.index("'Stop'"))
 

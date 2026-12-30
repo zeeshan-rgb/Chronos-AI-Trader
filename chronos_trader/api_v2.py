@@ -39,7 +39,7 @@ class Body(BaseModel):
 
 
 class TicketIn(Body):
-    adapter: Literal["paper", "mt5"] = "paper"
+    adapter: Optional[Literal["paper", "mt5"]] = None       # none: the account in use
     stop_rule: Optional[Literal["atr", "percent", "price"]] = None
     stop_value: Optional[float] = Field(None, gt=0)
     target_r: Optional[float] = Field(None, ge=0.5, le=20)
@@ -121,6 +121,7 @@ def overview():
         "safety": {"paper_trading": config.PAPER_TRADING,
                    "live_trading_enabled": config.LIVE_TRADING_ENABLED,
                    "live_allowed": config.live_allowed(), "auto_trade": ENGINE.auto_trade,
+                   "auto_account": config.AUTO_ACCOUNT,
                    "mt5_enabled": config.MT5_ENABLED, "killed": g.killed(),
                    "webhook_ready": bool(webhook_secret())},
         "scan": pipe().last_scan | {"running": _busy["scan"]},
@@ -132,6 +133,7 @@ def overview():
         "mt5": {"ready": acct["ready"], "why": acct["why"], "demo": sync.get("demo"),
                 "last_report": sync.get("ts"), "positions": sync.get("positions", []),
                 "equity": sync.get("equity"), "currency": sync.get("currency"),
+                "bridge": sync.get("bridge"), "markets": sorted(g.mt5_markets()),
                 "results": g.mt5_results()}}
 
 
@@ -253,11 +255,11 @@ def risk():
     e, L = ENGINE, config.RISK_LIMITS
     with e.lock:
         e.roll_day()
-        pos = [dict(p) for p in e.broker.positions.values()]
-        eq = e.broker.equity
-        cap = min(e.trade_capital, eq) if e.trade_capital > 0 else eq
-        floating = min(0.0, sum(p["pnl"] for p in pos))
-        day, week = e.day_pnl + floating, e.week_pnl + floating
+        g, name = pipe().gateway, config.AUTO_ACCOUNT          # the account that trades now
+        a = g.adapters[name]
+        pos, eq = [dict(p) for p in a.positions()], a.account()["equity"]
+        cap = g.capital(name, eq, True)
+        day, week = a.day_week()
         cool = {s: t for s, t in e.symbol_cooldown.items() if t > time.time()}
         streak = e.loss_streak
     c = max(cap, 1e-9)
@@ -265,7 +267,7 @@ def risk():
     def row(name, used, limit, unit):
         return {"name": name, "used": round(used, 3), "limit": limit, "unit": unit}
     return {
-        "capital": round(cap, 2), "equity": round(eq, 2), "killed": pipe().gateway.killed(),
+        "account": name, "capital": round(cap, 2), "equity": round(eq, 2), "killed": pipe().gateway.killed(),
         "usage": [
             row("Lost today", max(0, -100 * day / c), L["max_daily_loss_pct"], "%"),
             row("Lost this week", max(0, -100 * week / c), L["max_weekly_loss_pct"], "%"),
@@ -288,9 +290,9 @@ def portfolio_report():
     for name, a in pipe().gateway.adapters.items():
         with ENGINE.lock:
             pos, equity = [dict(p) for p in a.positions()], a.account()["equity"] or 0.0
-        if name != "paper" and not pos:
+        if name != config.AUTO_ACCOUNT and not pos:
             continue
-        cap = min(ENGINE.trade_capital, equity) if ENGINE.trade_capital > 0 else equity
+        cap = pipe().gateway.capital(name, equity, True)
         need += [p["symbol"] for p in pos]
         out[name] = portfolio.report(pos, cap, limit)
     portfolio.DAILY.warm(need, wait=False)
@@ -308,11 +310,11 @@ def size(body: SizeIn):
     """Calculator only: works out a size and what the risk check would say."""
     a = _asset(body.symbol)
     spec, now, L = spec_for(a), time.time(), config.RISK_LIMITS
-    pipe().gateway.similar_prices("paper", a["symbol"])
+    pipe().gateway.similar_prices(config.AUTO_ACCOUNT, a["symbol"])
     snap = marketdata.load(a, ENGINE.interval)
     fx = fx_to_account(spec.quote)
     with ENGINE.lock:
-        ctx, _ = pipe().gateway.context("paper", a, snap, now)
+        ctx, _ = pipe().gateway.context(config.AUTO_ACCOUNT, a, snap, now, True)
         pipe().gateway.similar_rule(ctx, a["symbol"], body.side)
         s = sizing.size("calc", spec, body.entry, body.stop, ctx.capital,
                         body.risk_pct or min(ENGINE.risk_pct, L["max_risk_per_trade_pct"]), fx,
@@ -403,8 +405,9 @@ def rollback(body: ConfirmIn):
 
 
 @router.get("/analytics")
-def analytics(interval: Optional[str] = None):
-    return pipe().analytics(interval) | {"balance": round(ENGINE.broker.balance, 2),
+def analytics(interval: Optional[str] = None,
+              account: Optional[Literal["paper", "mt5"]] = None):
+    return pipe().analytics(interval, account) | {"balance": round(ENGINE.broker.balance, 2),
                                  "equity": round(ENGINE.broker.equity, 2),
                                  "start_balance": config.PAPER_START_BALANCE}
 

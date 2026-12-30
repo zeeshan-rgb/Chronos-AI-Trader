@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| ChronosBridge.mq5 - carries out orders you approved in Chronos     |
+//| ChronosBridge.mq5 - carries out Chronos's MT5 orders               |
 //|                                                                  |
 //| SETUP (use a DEMO account)                                        |
 //| 1. In Chronos's .env set MT5_ENABLED=true and restart Chronos.     |
@@ -11,21 +11,24 @@
 //|                                                                  |
 //| It never needs your MT5 password. It refuses to trade on a real   |
 //| account unless EnableLive is true here AND live trading is        |
-//| switched on in Chronos.                                           |
+//| switched on in Chronos. Automatic trades (demo_only) are refused  |
+//| on a real account whatever the switches say.                      |
 //|                                                                  |
 //| Every order carries Chronos's order id. An id that was already    |
 //| tried is never sent again, also after a restart of MT5.           |
 //+------------------------------------------------------------------+
 #property strict
-#property version "2.10"
+#property version "2.20"
 
 input string ChronosURL  = "http://127.0.0.1:8000";
 input string BridgeToken = "";
 input int    PollSeconds = 3;
-input double LotCap      = 0.10;   // largest order in lots
+input double LotCap      = 0.10;   // largest currency order in lots
+input double ValueCap    = 5000;   // largest order in shares, metals, coins..., in account money
 input bool   EnableLive  = false;  // real accounts stay blocked while false
 
 #define MAGIC 20260815
+#define BRIDGE 220                  // told to Chronos: what this bridge can do
 #define TRIED "CHR_"               // global variable prefix: ids already tried
 
 string MapSymbol(string s)
@@ -55,6 +58,32 @@ int OnInit()
    EventSetTimer(PollSeconds);
    return(INIT_SUCCEEDED);
   }
+
+// which of Chronos's markets this broker offers, with the smallest steps in units
+datetime marketsSent = 0;
+void Markets()
+  {
+   string body, reply;
+   if(!Http("GET","/mt5/watch","",body)) return;
+   string all[];
+   int n = StringSplit(Field(body,"symbols"),',',all);
+   string rows = "";
+   for(int i=0; i<n; i++)
+     {
+      string name = MapSymbol(all[i]);
+      bool custom = false;
+      if(!SymbolExist(name,custom) || custom) continue;
+      if(SymbolInfoInteger(name,SYMBOL_TRADE_MODE)!=SYMBOL_TRADE_MODE_FULL) continue;
+      double contract = SymbolInfoDouble(name,SYMBOL_TRADE_CONTRACT_SIZE);
+      double step = SymbolInfoDouble(name,SYMBOL_VOLUME_STEP);
+      double least = SymbolInfoDouble(name,SYMBOL_VOLUME_MIN);
+      if(contract<=0 || step<=0 || least<=0) continue;
+      rows += (rows==""?"":",")+"{\"symbol\":\""+all[i]+"\",\"step\":"+Num(step*contract)+
+              ",\"min\":"+Num(least*contract)+"}";
+     }
+   if(Http("POST","/mt5/markets","{\"markets\":["+rows+"]}",reply)) marketsSent = TimeLocal();
+  }
+
 void OnDeinit(const int reason) { EventKillTimer(); }
 
 //--- HTTP -----------------------------------------------------------
@@ -141,6 +170,8 @@ void Open(string o)
    if(StringLen(id)!=20) { Print("Chronos: bad order id"); return; }
    if(Tried(id)) { Print("Chronos: ", id, " was already tried; not sent again"); return; }
    if(!MayTrade()) { Ack(id,false,"",0,0,"not a demo account and EnableLive is false"); return; }
+   if(Field(o,"demo_only")=="yes" && !IsDemo())
+     { Ack(id,false,"",0,0,"automatic trades are for a demo account only"); return; }
    if(side!="BUY" && side!="SELL") { Ack(id,false,"",0,0,"bad side"); return; }
    if(!SymbolSelect(symbol,true)) { Ack(id,false,"",0,0,"symbol not at this broker: "+symbol); return; }
 
@@ -166,7 +197,15 @@ void Open(string o)
    double step = SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP);
    double minv = SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN);
    if(contract<=0 || step<=0) { Ack(id,false,"",0,0,"no contract details"); return; }
-   double lots = MathFloor(MathMin(qty/contract, LotCap)/step+1e-9)*step;
+   double cap = LotCap;
+   if(contract<1000)                                  // not a currency: a lot says little, use its value
+     {
+      double tick = SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_SIZE);
+      double worth = tick>0 ? price/tick*SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_VALUE) : 0;
+      if(worth<=0) { Ack(id,false,"",0,0,"the value of one lot is not known"); return; }
+      cap = ValueCap/worth;
+     }
+   double lots = MathFloor(MathMin(qty/contract, cap)/step+1e-9)*step;
    if(lots<minv) { Ack(id,false,"",0,0,"size is below the broker's smallest lot"); return; }
 
    int digits = (int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
@@ -189,15 +228,72 @@ void Open(string o)
       Ack(id,false,"",0,0,"rejected, code "+IntegerToString((int)res.retcode));
   }
 
-//--- close the position of one order --------------------------------
-void Close(string o)
+//--- the position of one order: by its comment, or by its number when
+//    the broker changed the comment. Selects it. ----------------------
+ulong Find(string id, string number)
   {
-   string id = Field(o,"id");
    for(int i=PositionsTotal()-1; i>=0; i--)
      {
       ulong ticket = PositionGetTicket(i);
       if(ticket==0 || PositionGetInteger(POSITION_MAGIC)!=MAGIC) continue;
-      if(FullId(PositionGetString(POSITION_COMMENT))!=id) continue;
+      if(FullId(PositionGetString(POSITION_COMMENT))==id ||
+         (number!="" && IntegerToString(PositionGetInteger(POSITION_IDENTIFIER))==number)) return ticket;
+     }
+   return 0;
+  }
+
+//--- close a part, down to the units that should stay -----------------
+void Reduce(string o)
+  {
+   ulong ticket = Find(Field(o,"id"),Field(o,"ticket"));
+   if(ticket==0) return;
+   string symbol = PositionGetString(POSITION_SYMBOL);
+   double contract = SymbolInfoDouble(symbol,SYMBOL_TRADE_CONTRACT_SIZE);
+   double step = SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP);
+   double have = PositionGetDouble(POSITION_VOLUME), units = StringToDouble(Field(o,"qty"));
+   if(contract<=0 || step<=0 || units<=0) return;
+   double part = MathRound((have-units/contract)/step)*step;
+   if(part<step/2) return;                            // already done
+   if(part<SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN)-1e-9 ||
+      have-part<SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN)-1e-9) return;
+   bool buy = PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY;
+   MqlTradeRequest req; MqlTradeResult res;
+   ZeroMemory(req); ZeroMemory(res);
+   req.action = TRADE_ACTION_DEAL;  req.position = ticket;  req.symbol = symbol;
+   req.volume = NormalizeDouble(part,8);
+   req.type = buy ? ORDER_TYPE_SELL : ORDER_TYPE_BUY;
+   req.price = SymbolInfoDouble(symbol, buy ? SYMBOL_BID : SYMBOL_ASK);
+   req.deviation = 50;  req.magic = MAGIC;  req.type_filling = Filling(symbol);
+   if(!OrderSend(req,res)) Print("Chronos: partial close failed, code ", res.retcode);
+  }
+
+//--- move the stop closer, never further away -------------------------
+void MoveStop(string o)
+  {
+   ulong ticket = Find(Field(o,"id"),Field(o,"ticket"));
+   if(ticket==0) return;
+   string symbol = PositionGetString(POSITION_SYMBOL);
+   bool buy = PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY;
+   double sl = NormalizeDouble(StringToDouble(Field(o,"sl")),(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS));
+   double now = PositionGetDouble(POSITION_SL);
+   if(sl<=0 || (now>0 && (buy ? sl<=now : sl>=now))) return;
+   MqlTradeRequest req; MqlTradeResult res;
+   ZeroMemory(req); ZeroMemory(res);
+   req.action = TRADE_ACTION_SLTP;  req.position = ticket;  req.symbol = symbol;
+   req.sl = sl;  req.tp = PositionGetDouble(POSITION_TP);  req.magic = MAGIC;
+   if(!OrderSend(req,res)) Print("Chronos: moving the stop failed, code ", res.retcode);
+  }
+
+//--- close the position of one order --------------------------------
+void Close(string o)
+  {
+   string id = Field(o,"id"), number = Field(o,"ticket");
+   for(int i=PositionsTotal()-1; i>=0; i--)
+     {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket==0 || PositionGetInteger(POSITION_MAGIC)!=MAGIC) continue;
+      if(FullId(PositionGetString(POSITION_COMMENT))!=id &&
+         (number=="" || IntegerToString(PositionGetInteger(POSITION_IDENTIFIER))!=number)) continue;
       string symbol = PositionGetString(POSITION_SYMBOL);
       bool buy = PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY;
       MqlTradeRequest req; MqlTradeResult res;
@@ -294,6 +390,7 @@ void Sync()
              "\",\"side\":\""+(PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY?"BUY":"SELL")+
              "\",\"qty\":"+Num(units)+",\"entry\":"+Num(PositionGetDouble(POSITION_PRICE_OPEN))+
              ",\"sl\":"+Num(PositionGetDouble(POSITION_SL))+",\"tp\":"+Num(PositionGetDouble(POSITION_TP))+
+             ",\"price\":"+Num(PositionGetDouble(POSITION_PRICE_CURRENT))+
              ",\"pnl\":"+Num(PositionGetDouble(POSITION_PROFIT),2)+"}";
      }
    datetime day = StringToTime(TimeToString(TimeCurrent(),TIME_DATE));
@@ -304,6 +401,7 @@ void Sync()
    string closed  = Finished();
    string reply;
    Http("POST","/mt5/sync","{\"demo\":"+(IsDemo()?"true":"false")+
+        ",\"bridge\":"+IntegerToString(BRIDGE)+
         ",\"currency\":\""+AccountInfoString(ACCOUNT_CURRENCY)+"\""+
         ",\"balance\":"+Num(AccountInfoDouble(ACCOUNT_BALANCE),2)+
         ",\"equity\":"+Num(AccountInfoDouble(ACCOUNT_EQUITY),2)+
@@ -314,6 +412,7 @@ void Sync()
 //--- main loop -------------------------------------------------------
 void OnTimer()
   {
+   if(TimeLocal()-marketsSent>3600) Markets();
    Sync();
    string body;
    if(!Http("GET","/mt5/commands","",body)) return;
@@ -328,6 +427,8 @@ void OnTimer()
       string action = Field(o,"action");
       if(action=="OPEN") Open(o);
       else if(action=="CLOSE") Close(o);
+      else if(action=="REDUCE") Reduce(o);
+      else if(action=="STOP") MoveStop(o);
       p = b+1;
      }
   }

@@ -5,6 +5,23 @@ https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
 ## 2026-12-30
 
+- Automatic trades can go to the MT5 demo account: `AUTO_ACCOUNT=mt5` in `.env` (default
+  `paper`). Same setups, checks, risk rules and sizes as on paper (sized for $10,000, not for
+  the whole demo account). `core/mt5_auto.py` follows them with the paper exit rules on the
+  broker's price: partial closes, a tighter stop, early exits. A real account is refused by
+  Chronos, twice, and by the bridge. Markets the broker does not offer are skipped. Orders
+  you approve yourself are sent and left alone as before.
+- With `AUTO_ACCOUNT=mt5` the screens follow that account too: the top bar, risk limits,
+  position sizing, strategy results, journal, portfolio and profit. The paper account
+  is switched off then: every new paper order is refused, and it is shown only until its last
+  trade closes. Its records stay in the database.
+- A broker's market with the same name but another product (INFY in New York, DAX as a fund)
+  is never traded automatically.
+- ChronosBridge 2.20 (needed for the above): reports the broker's markets and prices, closes
+  a part, only ever tightens a stop, and finds a trade whose comment the broker rewrote.
+  Orders that are not currencies are now capped by value (`ValueCap`, 5,000) instead of
+  0.10 lots, which was too small for shares.
+
 - Portfolio Performance shows the current price of every open trade, next to its entry. MT5
   reports a trade's profit but not its price, so that price is worked out from the profit.
 

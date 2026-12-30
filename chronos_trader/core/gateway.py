@@ -8,7 +8,8 @@ candidate -> fresh data -> size -> risk PASS -> fingerprint -> ticket
   price band, stop, target, exit plan or adapter and it no longer fits.
 - Every state change is a compare-and-set in the database, so a double click
   or a retry cannot send an order twice.
-- Automatic approval exists for the paper adapter only.
+- Automatic approval exists for paper and, with AUTO_ACCOUNT=mt5, for an MT5 demo
+  account (core/mt5_auto.py). Never for a real account.
 """
 import hashlib
 import json
@@ -18,7 +19,7 @@ import time
 from datetime import datetime
 
 from .. import config, earnings, events, news
-from . import exits, marketdata, portfolio, risk as risk_mod, sizing, skeptic
+from . import exits, marketdata, mt5_auto, portfolio, risk as risk_mod, sizing, skeptic
 from .contracts import (ApprovalRecord, ExecutionResult, ExitPlan, OrderIntent,
                         TradeCandidate, new_id)
 from .instruments import ACCOUNT_CCY, asset_of, fx_to_account, spec_for
@@ -155,6 +156,7 @@ class Gateway:
     def __init__(self, engine, store, alerts):
         self.engine, self.store, self.alerts = engine, store, alerts
         self.adapters = {"paper": PaperAdapter(engine), "mt5": MT5Adapter(store)}
+        self.mt5_held = set()        # markets with an MT5 position, from the last report
 
     # ------------------------------------------------------- kill switch
     def killed(self):
@@ -187,11 +189,18 @@ class Gateway:
         self.engine.log("Kill switch off (auto trading stays off until you turn it on)")
 
     # ------------------------------------------------------------ context
-    def context(self, adapter, asset, snap, now):
+    def capital(self, adapter, equity, auto=False):
+        """The money that sizes and limits are measured against."""
+        if self.engine.trade_capital > 0:
+            return min(self.engine.trade_capital, equity)
+        # the size a paper trade would have, however large the demo account is
+        return min(equity, config.PAPER_START_BALANCE) if auto and adapter == "mt5" else equity
+
+    def context(self, adapter, asset, snap, now, auto=False):
         e, a = self.engine, self.adapters[adapter]
         acct, day_week = a.account(), a.day_week()
         equity = acct["equity"]
-        capital = min(e.trade_capital, equity) if e.trade_capital > 0 else equity
+        capital = self.capital(adapter, equity, auto)
         positions = [dict(p) for p in a.positions()]
         used = 0.0
         for p in positions:
@@ -282,16 +291,20 @@ class Gateway:
         """Build a ticket. Nothing is sent. A blocked ticket says why."""
         if adapter not in self.adapters:
             raise Refused(f"unknown adapter {adapter!r}")
+        if adapter == "paper" and config.AUTO_ACCOUNT != "paper":
+            raise Refused("the paper account is switched off; orders go to MT5")
         if cand.status != "confirmed":
             raise Refused(f"this setup is {cand.status}, not confirmed")
         now = time.time()
         if now >= cand.expires_at:
             raise Refused("this setup has expired; wait for a fresh one")
         self.similar_prices(adapter, cand.symbol)
-        # your own stop or target always wins; MT5 has no partial exits, so the
-        # simulation, which has them, does not describe an MT5 trade
+        if adapter == "mt5" and source == "auto":
+            self._mt5_auto_ok(cand.symbol)
+        # your own stop or target always wins; an MT5 trade you approve has no partial
+        # exits, so the simulation, which has them, does not describe it
         picked = self.engine.pipeline.target_for(cand) if config.TARGETS == "auto" \
-            and adapter == "paper" and not (target_r or stop_rule) else None
+            and (adapter == "paper" or source == "auto") and not (target_r or stop_rule) else None
         now = time.time()
         asset = asset_of(cand.symbol)
         spec = spec_for(asset)
@@ -335,7 +348,7 @@ class Gateway:
         known = self._facts(cand, asset, now)
 
         with self.engine.lock:
-            ctx, _ = self.context(adapter, asset, snap, now)
+            ctx, _ = self.context(adapter, asset, snap, now, source == "auto")
             self.similar_rule(ctx, cand.symbol, cand.direction)
             L = config.RISK_LIMITS
             size = sizing.size(
@@ -482,8 +495,11 @@ class Gateway:
             raise Refused("no such order")
         if o["state"] != "awaiting_approval":
             raise Refused(f"this order is {o['state']}; it cannot be approved")
-        if approver == AUTO and (o["adapter"] != "paper" or not self.engine.auto_trade):
-            raise Refused("automatic approval is for paper trading only")
+        if approver == AUTO:
+            if not self.engine.auto_trade or o["adapter"] != "paper" and o["source"] != "auto":
+                raise Refused("automatic approval is for paper trading only")
+            if o["adapter"] != "paper":
+                self._mt5_auto_ok(o["symbol"])
         intent, plan = OrderIntent(**o["intent"]), ExitPlan(**o["plan"])
         if not given_fingerprint or given_fingerprint != o["fingerprint"] \
                 or fingerprint(intent, plan) != o["fingerprint"]:
@@ -531,7 +547,7 @@ class Gateway:
                 problem = (f"price {price:.6g} left the approved band "
                            f"{intent.price_low:.6g} to {intent.price_high:.6g}")
             else:
-                ctx, _ = self.context(o["adapter"], asset, snap, now)
+                ctx, _ = self.context(o["adapter"], asset, snap, now, o["source"] == "auto")
                 self.similar_rule(ctx, intent.symbol, intent.side)
                 size = self._fixed_size(intent, spec, price, fx, ctx.capital)
                 verdict = risk_mod.evaluate(
@@ -624,8 +640,100 @@ class Gateway:
         o = self.order(order_id)
         if not o or o["adapter"] != "mt5" or o["state"] != "filled":
             raise Refused("no open MT5 position for this order")
-        self._move(order_id, ("filled",), "filled", close_requested=time.time())
+        with self.engine.lock:
+            self._move(order_id, ("filled",), "filled", close_requested=time.time())
         self.store.event(o["trace_id"], "exit", "close requested by user", {"order": order_id})
+
+    # ------------------------------------------------ automatic MT5 trades
+    def mt5_markets(self):
+        rows = (self.store.kv_get("mt5_markets") or {}).get("rows") or {}
+        return {s: r for s, r in rows.items() if (a := asset_of(s))
+                and mt5_auto.same_product(a, spec_for(a).quote)}
+
+    def mt5_set_markets(self, body):
+        """The bridge says which of our markets the broker lets us trade."""
+        rows = mt5_auto.read_markets(body.get("markets"), {a["symbol"] for a in config.WATCHLIST})
+        self.store.kv_set("mt5_markets", {"ts": time.time(), "rows": rows})
+        return len(rows)
+
+    def _mt5_auto_ok(self, symbol):
+        why = mt5_auto.refuse(self.adapters["mt5"].sync_state(), self.mt5_markets(), symbol)
+        if why:
+            raise Refused(why)
+
+    def mt5_followed(self, symbol):
+        """Open automatic MT5 trades in one market."""
+        if symbol not in self.mt5_held:
+            return []
+        return [o for o in self.orders(("filled",), 500, "mt5")
+                if o["symbol"] == symbol and o.get("track") and not o.get("close_requested")]
+
+    def mt5_note(self, oid, atr=None, close=""):
+        """What the long candles say about a followed trade."""
+        with self.engine.lock:
+            o = self.order(oid)
+            if not o or o["state"] != "filled" or not o.get("track") or o.get("close_requested"):
+                return
+            if close:
+                self._mt5_close_auto(o, close)
+            elif atr and atr != o["track"].get("atr"):
+                self._move(oid, ("filled",), "filled", track=o["track"] | {"atr": atr})
+
+    def _mt5_close_auto(self, o, reason, **more):
+        if self._move(o["id"], ("filled",), "filled", close_requested=time.time(),
+                      close_reason=reason, **more):
+            self.store.event(o["trace_id"], "exit", f"closing on MT5: {reason}", {"order": o["id"]})
+
+    def _mt5_follow(self, oid, held, now):
+        """The paper exit rules on the broker's own price. The price is only good
+        while the market moves, so nothing happens without one."""
+        with self.engine.lock:
+            o = self.order(oid)
+            if not o or o["state"] != "filled" or o["source"] != "auto" or o.get("close_requested"):
+                return
+            old = o.get("track") or mt5_auto.start(o, held)
+            t, said, close = old, [], ""
+            if held["price"]:
+                t, said, close = mt5_auto.advance(old, held["price"],
+                                                  self.mt5_markets().get(o["symbol"], {}), now)
+            if close:
+                return self._mt5_close_auto(o, close, track=t)
+            if t != o.get("track"):
+                self._move(oid, ("filled",), "filled", track=t)
+            for s in said:
+                self.store.event(o["trace_id"], "exit", f"MT5 {s}", {"order": oid})
+                self.engine.act("trade", f"{o['symbol']} on MT5: {s}")
+
+    def _mt5_changes(self, o, now):
+        """Partial closes and stop moves the broker has not made yet."""
+        ref = str((o.get("result") or {}).get("broker_ref") or "")
+        held = next((p for p in self.adapters["mt5"].positions()
+                     if p["id"] == o["id"] or p["ticket"] and p["ticket"] == ref), None)
+        want = mt5_auto.changes(o, held, self.mt5_markets().get(o["symbol"], {})) if held else []
+        asked = o.get("asked") or {}
+        if not want or now - asked.get("ts", 0) < mt5_auto.AGAIN:
+            return []
+        what = json.dumps([[w["action"], w.get("qty"), w.get("sl")] for w in want])
+        n = asked.get("n", 0) + 1 if asked.get("what") == what else 1
+        with self.engine.lock:
+            if not self._move(o["id"], ("filled",), "filled", asked={"ts": now, "what": what, "n": n}):
+                return []
+        if n == mt5_auto.TELL_AFTER:
+            self.alerts.ring("reconcile", f"{o['id']}:{what}", f"{o['symbol']}: MT5 has not made a "
+                             "change Chronos asked for. The stop at the broker still works; look "
+                             "at MT5's Experts tab.", "critical", o["symbol"], o["trace_id"])
+        return want
+
+    def _mt5_lesson(self, o, pnl):
+        """A finished automatic MT5 trade counts for the losing-streak rules."""
+        e = self.engine
+        with e.lock:
+            if pnl < 0:
+                e.loss_streak += 1
+                e.symbol_cooldown[o["symbol"]] = time.time() + 45 * 60
+            elif pnl > 0:
+                e.loss_streak = 0
+        e.save()
 
     # --------------------------------------------------------------- MT5
     def mt5_commands(self):
@@ -635,7 +743,10 @@ class Gateway:
         if acct["ready"]:
             for o in self.orders(("filled",), adapter="mt5"):
                 if o.get("close_requested"):
-                    out.append({"id": o["id"], "action": "CLOSE", "symbol": o["symbol"]})
+                    out.append({"id": o["id"], "action": "CLOSE", "symbol": o["symbol"],
+                                "ticket": str((o.get("result") or {}).get("broker_ref") or "")})
+                elif o.get("track"):
+                    out += self._mt5_changes(o, now)
         for o in self.orders(("queued",), adapter="mt5"):
             i = o["intent"]
             if now - o["updated"] > MT5_SEND_WINDOW:
@@ -644,6 +755,9 @@ class Gateway:
                     self.alerts.ring("execution_failure", o["id"], f"{o['symbol']}: MT5 did "
                                      "not collect the order in time, so it was dropped",
                                      "warn", o["symbol"], o["trace_id"])
+            elif o["source"] == "auto" and self.adapters["mt5"].sync_state().get("demo") is not True:
+                self._move(o["id"], ("queued",), "cancelled",
+                           reason="automatic MT5 trades are for a demo account only")
             elif acct["ready"] and not self.killed() \
                     and self._move(o["id"], ("queued",), "sent", sent_at=now):
                 self.store.event(o["trace_id"], "execution", "handed to the MT5 bridge",
@@ -652,6 +766,7 @@ class Gateway:
                             "side": i["side"], "qty": i["qty"], "entry": i["price"],
                             "price_low": i["price_low"], "price_high": i["price_high"],
                             "tp": i["targets"][-1], "sl": i["stop"],
+                            "demo_only": "yes" if o["source"] == "auto" else "no",
                             "expires": int(now + MT5_SEND_WINDOW)})
         return out
 
@@ -683,7 +798,7 @@ class Gateway:
                 a = asset_of(sym)
                 pos.append({"id": str(p.get("id", ""))[:40], "symbol": sym, "side": side,
                             "ticket": str(p.get("ticket", ""))[:40],
-                            "qty": q, "entry": e, 
+                            "qty": q, "entry": e, "price": _num(p.get("price")) or 0.0,
                             # no stop at the broker: count the whole position as at risk
                             "sl": _num(p.get("sl")) or (0.0 if side == "BUY" else 2 * e),
                             "tp": _num(p.get("tp")) or 0.0, "pnl": _num(p.get("pnl")) or 0.0,
@@ -693,16 +808,22 @@ class Gateway:
         self.store.kv_set("mt5_sync", {
             "ts": time.time(), "demo": body.get("demo") is True, "equity": num("equity"),
             "balance": num("balance"), "currency": str(body.get("currency", ""))[:8],
-            "day_pnl": num("day_pnl"), "week_pnl": num("week_pnl"), "positions": pos})
+            "day_pnl": num("day_pnl"), "week_pnl": num("week_pnl"), "positions": pos,
+            "bridge": int(num("bridge"))})
+        self.mt5_held = {p["symbol"] for p in pos}
         # a broker may rewrite the comment that carries our id; the position
         # number it gave when the order filled still finds the position
         held, now = {p["id"] for p in pos}, time.time()
         self._mt5_late_results(known)
-        tickets = {p["ticket"] for p in pos if p["ticket"]}
+        tickets = {p["ticket"]: p for p in pos if p["ticket"]}
+        by_id = {p["id"]: p for p in pos}
         for o in self.orders(("sent", "unknown", "filled"), adapter="mt5"):
             ref = str((o.get("result") or {}).get("broker_ref") or "")
             if o["state"] == "filled":
-                if o["id"] not in held and ref not in tickets and now - o["updated"] > 20:
+                mine = by_id.get(o["id"]) or tickets.get(ref)
+                if mine and o["source"] == "auto":
+                    self._mt5_follow(o["id"], mine, now)
+                if not mine and now - o["updated"] > 20:
                     r = known.get(o["id"]) or known.get(ref)
                     self.closed(o["id"], o["trace_id"], "closed at the broker" + (
                         f", result {r['pnl']:+.2f}" if r else "; MT5 has not sent the result yet"),
@@ -732,6 +853,11 @@ class Gateway:
         price, qty = res.get("fill_price"), res.get("fill_qty")
         risk = abs(price - o["plan"]["stop"]) * qty * fx if price and qty else 0
         dollars = (self.store.kv_get("mt5_sync") or {}).get("currency") == ACCOUNT_CCY
+        now = self.order(o["id"])
+        if now.get("close_reason") and r["reason"] == "closed from Chronos":
+            r = r | {"reason": now["close_reason"]}
+        if now["source"] == "auto" and now["state"] == "closed" and not now.get("outcome"):
+            self._mt5_lesson(o, r["pnl"])
         return self._move(o["id"], ("closed",), "closed", outcome=r | {
             "r": round(r["pnl"] / risk, 2) if risk > 0 and dollars else None})
 
@@ -754,15 +880,51 @@ class Gateway:
         return [{"order": o["id"], "trace_id": o["trace_id"], "symbol": o["symbol"],
                  "side": o["plan"]["side"], "strategy": (o.get("meta") or {}).get("strategy"),
                  "entry": (o.get("result") or {}).get("fill_price"),
-                 "opened_at": (o.get("result") or {}).get("created"),
+                 "opened_at": (o.get("result") or {}).get("created"), "auto": o["source"] == "auto",
                  **(o.get("outcome") or {"pnl": None})}
                 for o in self.orders(("closed",), limit, "mt5")]
+
+    def mt5_performance(self):
+        """Finished automatic MT5 trades in the shape of the paper results, oldest first.
+        MT5's result already holds the costs, so they are not known apart."""
+        out = []
+        for o in self.orders(("closed",), 5000, "mt5"):
+            r, meta = o.get("outcome") or {}, o.get("meta") or {}
+            if o["source"] == "auto" and r.get("pnl") is not None:
+                out.append({"trace_id": o["trace_id"], "order_id": o["id"], "symbol": o["symbol"],
+                            "side": o["plan"]["side"], "strategy": meta.get("strategy") or "council",
+                            "regime": meta.get("regime") or "unknown", "source": "auto",
+                            "pnl": r["pnl"], "costs": 0.0, "r_multiple": r.get("r"),
+                            "opened_at": (o.get("result") or {}).get("created"),
+                            "closed_at": r.get("closed_at") or o["updated"],
+                            "close_reason": r.get("reason"), "interval": o.get("interval") or "unknown"})
+        return sorted(out, key=lambda t: t["closed_at"])
+
+    def main(self):
+        """The account that automatic trades use now, as the screens show it."""
+        name = config.AUTO_ACCOUNT
+        a, e = self.adapters[name], self.engine
+        if name == "paper":
+            return {"account": name, "ready": True, "why": "", "balance": round(e.broker.balance, 2),
+                    "equity": round(e.broker.equity, 2), "positions": a.positions()}
+        s, acct = a.sync_state(), a.account()
+        orders = {o["id"]: o for o in self.orders(("filled",), 200, "mt5")}
+        by_ref = {str((o.get("result") or {}).get("broker_ref")): o for o in orders.values()}
+        rows = []
+        for p in s.get("positions") or []:
+            o = orders.get(p["id"]) or by_ref.get(p["ticket"]) or {}
+            rows.append(p | {"order_id": o.get("id"), "auto": o.get("source") == "auto",
+                             "opened": (o.get("result") or {}).get("created"),
+                             "be_moved": bool((o.get("track") or {}).get("be_moved"))})
+        return {"account": name, "ready": acct["ready"], "why": acct["why"],
+                "balance": s.get("balance"), "equity": s.get("equity"), "positions": rows}
 
     def mt5_results(self):
         """The newest finished MT5 trades and what all of them made together."""
         trades = self.mt5_trades()
         told = [t["pnl"] for t in trades if t["pnl"] is not None]
-        return {"closed": len(trades), "unknown": len(trades) - len(told),
+        return {"closed": len(trades), "auto": sum(t["auto"] for t in trades),
+                "unknown": len(trades) - len(told),
                 "won": sum(x > 0 for x in told), "pnl": round(sum(told), 2), "trades": trades[:50]}
 
     # ---------------------------------------------------------- reconcile

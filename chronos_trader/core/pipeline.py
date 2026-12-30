@@ -244,9 +244,10 @@ class Pipeline:
             self.target_for(cand)
 
     def auto(self, cand, meta=None):
-        """Automatic PAPER trade, through the same ticket and checks."""
+        """Automatic trade with pretend money, through the same ticket and checks:
+        on paper, or on the MT5 demo account with AUTO_ACCOUNT=mt5."""
         try:
-            t = self.gateway.propose(cand, "auto", "paper", meta=meta)
+            t = self.gateway.propose(cand, "auto", config.AUTO_ACCOUNT, meta=meta)
             if t["state"] != "awaiting_approval":
                 return {"ok": False, "error": t.get("reason") or t["state"], "ticket": t}
             return self._done(self.gateway.approve(t["id"], t["fingerprint"], AUTO))
@@ -286,12 +287,12 @@ class Pipeline:
         return self.add(cand)[0]
 
     # -------------------------------------------------------- your actions
-    def prepare(self, cid, adapter="paper", source="manual", meta=None, **plan):
-        """You asked for a ticket on this candidate."""
+    def prepare(self, cid, adapter=None, source="manual", meta=None, **plan):
+        """You asked for a ticket on this candidate, for the account in use unless named."""
         cand = self.candidate(cid)
         if not cand:
             raise Refused("no such candidate")
-        return self.gateway.propose(cand, source, adapter, meta=meta, **plan)
+        return self.gateway.propose(cand, source, adapter or config.AUTO_ACCOUNT, meta=meta, **plan)
 
     def approve(self, oid, fp):
         return self._done(self.gateway.approve(oid, fp, "user"))
@@ -422,10 +423,15 @@ class Pipeline:
             if block:
                 self.alerts.ring("news", f"{p['id']}:{block.split(' in ')[0]}",
                                  f"{sym} is open and news is close: {block}", "warn", sym, tr)
-        cap = e.trade_capital or e.broker.equity
         e.roll_day()
         limit = config.RISK_LIMITS["max_daily_loss_pct"]
-        lost = e.day_pnl + min(0.0, sum(p["pnl"] for p in positions))
+        if config.AUTO_ACCOUNT == "mt5":
+            a = self.gateway.adapters["mt5"]
+            cap = self.gateway.capital("mt5", a.account()["equity"], True)
+            lost = a.day_week()[0]
+        else:
+            cap = e.trade_capital or e.broker.equity
+            lost = e.day_pnl + min(0.0, sum(p["pnl"] for p in positions))
         if cap > 0 and -100 * lost / cap >= limit:
             self.alerts.ring("daily_limit", e.day_stamp, f"The daily loss limit of {limit:g}% "
                              "is reached. No new trades today.", "critical")
@@ -471,9 +477,11 @@ class Pipeline:
             decline.ring(self.alerts, self.intelligence.report()["models"], self.setups(),
                          time.time())
 
-    def results(self, interval=None):
-        """Closed trades, oldest first, each with its timeframe. Older records do
-        not hold it; their order does. "unknown" when neither says."""
+    def results(self, interval=None, account="paper"):
+        """Closed trades of one account, oldest first, each with its timeframe. Older
+        records do not hold it; their order does. "unknown" when neither says."""
+        if account == "mt5":
+            return [r for r in self.gateway.mt5_performance() if interval in (None, r["interval"])]
         rows = self.store.list("performance", limit=5000)
         with self.store.db() as c:
             asked = {r["id"]: r["iv"] for r in c.execute(
@@ -483,16 +491,17 @@ class Pipeline:
         rows.sort(key=lambda r: r["closed_at"])
         return [r for r in rows if interval in (None, r["interval"])]
 
-    def setups(self, interval=None):
+    def setups(self, interval=None, account=None):
         """Is a setup losing, getting worse, or doing worse than its saved study?
         Trades and studies of one timeframe; the current Bot TF unless given."""
         iv = interval or self.engine.interval
-        return decline.setups(self.results(iv), lambda s: skeptic.study_of(self.store, s, iv))
+        return decline.setups(self.results(iv, account or config.AUTO_ACCOUNT), lambda s: skeptic.study_of(self.store, s, iv))
 
-    def analytics(self, interval=None):
-        """Closed paper trades by strategy, regime and source, and the curve; of
+    def analytics(self, interval=None, account=None):
+        """Closed trades of the account in use, or of the one named, by strategy, regime and source, and the curve; of
         one timeframe when `interval` is given. Timeframes are different tests."""
-        everything = self.results()
+        account = account or config.AUTO_ACCOUNT
+        everything = self.results(account=account)
         rows = [r for r in everything if interval in (None, r["interval"])]
         split = {}
         for r in everything:
@@ -504,7 +513,7 @@ class Pipeline:
             curve.append({"t": r["closed_at"], "pnl": round(total, 2)})
         as_trades = [{**r, "r": r["r_multiple"]} for r in rs]
         return {"overall": tm.metrics([r["r"] for r in as_trades]),
-                "by_strategy": tm.group(as_trades, "strategy"), "setups": self.setups(interval),
+                "by_strategy": tm.group(as_trades, "strategy"), "setups": self.setups(interval, account), "account": account,
                 "interval": interval, "bot_interval": self.engine.interval,
                 "by_interval": {k: {"trades": len(v), "won": sum(r["pnl"] > 0 for r in v),
                                     "pnl": round(sum(r["pnl"] for r in v), 2)}

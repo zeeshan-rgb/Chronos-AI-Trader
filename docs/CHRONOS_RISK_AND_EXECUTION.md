@@ -6,6 +6,7 @@
 PAPER_TRADING=true
 LIVE_TRADING_ENABLED=false
 AUTO_TRADE=false
+AUTO_ACCOUNT=paper      # or mt5: automatic trades on the MT5 DEMO account, never a real one
 MT5_ENABLED=false
 ```
 

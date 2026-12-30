@@ -482,13 +482,13 @@ def api_settings(body: SettingsIn):
                                 status_code=409)
         ENGINE.auto_trade = body.auto_trade
         ENGINE.pipeline.store.event("system", "settings",
-                                    f"auto paper trading {'on' if body.auto_trade else 'off'}")
+                                    f"auto {config.AUTO_ACCOUNT} trading {'on' if body.auto_trade else 'off'}")
     names = {"min_confidence": "min_conf", "risk_pct": "risk_pct",
              "auto_min_conf": "auto_min_conf", "trade_capital": "trade_capital"}
     new = {names[k]: v for k, v in body.model_dump(exclude_none=True).items() if k in names}
     if new:
         ENGINE.update_settings(**new)
-    ENGINE.log(f"Settings updated: auto_trade={ENGINE.auto_trade} (paper only) "
+    ENGINE.log(f"Settings updated: auto_trade={ENGINE.auto_trade} ({config.AUTO_ACCOUNT}, pretend money) "
                f"min_conf={ENGINE.min_conf} risk={ENGINE.risk_pct}% "
                f"capital={ENGINE.trade_capital or 'full'}")
     return {"ok": True}
@@ -502,6 +502,17 @@ def api_settings(body: SettingsIn):
 def mt5_commands():
     """Orders you approved for MT5. Each one is handed out once."""
     return {"commands": ENGINE.pending_commands()}
+
+
+@app.get("/mt5/watch")
+def mt5_watch():
+    """The markets Chronos follows; the bridge answers which ones the broker offers."""
+    return {"symbols": ",".join(a["symbol"] for a in config.WATCHLIST)}
+
+
+@app.post("/mt5/markets")
+def mt5_markets(body: dict):
+    return {"ok": True, "known": ENGINE.pipeline.gateway.mt5_set_markets(body)}
 
 
 @app.post("/mt5/ack")

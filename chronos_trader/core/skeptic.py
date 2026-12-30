@@ -34,9 +34,9 @@ def mode():
 
 
 # ------------------------------------------------------------- facts
-def record_of(store, strategy):
-    """This setup's own closed paper trades."""
-    rs = [r["r_multiple"] for r in store.list("performance", limit=5000)
+def record_of(store, strategy, trades=None):
+    """This setup's own closed trades: the ones given, else those of the paper account."""
+    rs = [r["r_multiple"] for r in (store.list("performance", limit=5000) if trades is None else trades)
           if r["strategy"] == strategy and r["r_multiple"] is not None]
     return tm.metrics(rs) if rs else {"trades": 0}
 
@@ -62,7 +62,9 @@ def facts(engine, store, cand, asset, now):
     evidence = [e | {"agrees": e["side"] == d if e["votes"] and e["side"] else None}
                 for e in (an.get("evidence") or [])] if fresh else []
     return {"event": news_block(asset, now, EVENT_MIN) or events.near(asset, now, EVENT_MIN),
-            "calendar_ok": news.ENGINE.calendar_state(now)["ok"], "record": record_of(store, cand.strategy),
+            "calendar_ok": news.ENGINE.calendar_state(now)["ok"], "record": record_of(
+                store, cand.strategy, engine.pipeline.results(account="mt5")
+                if config.AUTO_ACCOUNT == "mt5" else None),
             "study": study_of(store, cand.strategy, cand.interval),
             "data": data_health.HEALTH.latest(cand.symbol, cand.interval),
             "evidence": evidence, "loss_streak": engine.loss_streak}
@@ -104,7 +106,7 @@ def review(cand, *, known, size, rules, rr, drift, flat_by, now):
     rec = known["record"]
     n, mean, ci = rec.get("trades", 0), rec.get("expectancy_r"), rec.get("expectancy_ci95")
     if n < MIN_RECORD:
-        say("note", "track record", f"{n or 'no'} closed paper trade{'' if n == 1 else 's'} of "
+        say("note", "track record", f"{n or 'no'} closed trade{'' if n == 1 else 's'} of "
             f"{name} so far; at least {MIN_RECORD} are needed to judge")
     elif ci and ci[1] < 0:
         say("strong", "track record", f"{name} has lost {-mean:.2f}R a trade over {n} paper "

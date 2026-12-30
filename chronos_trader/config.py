@@ -133,7 +133,13 @@ MT5_SERVER = os.getenv("MT5_SERVER", "")
 PAPER_START_BALANCE = float(os.getenv("PAPER_START_BALANCE", "10000"))
 RISK_PER_TRADE_PCT = float(os.getenv("RISK_PER_TRADE_PCT", "1.0"))
 MIN_CONFIDENCE_TO_TRADE = float(os.getenv("MIN_CONFIDENCE_TO_TRADE", "35"))
-AUTO_TRADE = _flag("AUTO_TRADE", False)      # paper orders only, ever
+AUTO_TRADE = _flag("AUTO_TRADE", False)      # pretend money only, ever
+# Where automatic trades go (core/mt5_auto.py):
+#   paper = the paper account inside Chronos (default)
+#   mt5   = your MT5 DEMO account. A real account is always refused.
+AUTO_ACCOUNT = os.getenv("AUTO_ACCOUNT", "paper").strip().lower()
+if AUTO_ACCOUNT not in ("paper", "mt5"):
+    AUTO_ACCOUNT = "paper"
 # TRADE_CAPITAL: the amount of money you actually want to trade with
 # (e.g. 1000). 0 = use the full account balance.
 TRADE_CAPITAL = float(os.getenv("TRADE_CAPITAL", "0"))
