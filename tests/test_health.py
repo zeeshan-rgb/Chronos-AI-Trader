@@ -287,9 +287,22 @@ class Api(unittest.TestCase):
             self.assertLess(table.index("'Entry'"), table.index("'Current'"))
             self.assertLess(table.index("'Current'"), table.index("'Stop'"))
 
+    def test_every_chart_button_opens_a_chart(self):
+        html = (Path(health.__file__).parent.parent / "webui" / "index.html").read_text(encoding="utf-8")
+        tags = re.findall(r"<([^<>]*)>\N{CHART WITH UPWARDS TREND} CHART<", html)
+        self.assertGreaterEqual(len(tags), 2)
+        for tag in tags:
+            self.assertTrue(tag.startswith("button"), tag)
+            self.assertIn("openViewer(", tag)
+
     def test_every_screen_says_what_it_shows(self):
         ui = Path(health.__file__).parent.parent / "webui"
         js = (ui / "desk.js").read_text(encoding="utf-8")
+        main = re.findall(r"'(\w+)'", re.search(r"const MAIN = \[(.*?)\]", js).group(1))
+        screens = re.findall(r"(?m)^  (\w+): \{ name:", js)
+        self.assertEqual(len(main), len(set(main)))
+        self.assertLessEqual(set(main), set(screens))                # the menu names real screens
+        self.assertIn("filter(k => !MAIN.includes(k))", js)          # and the rest stay reachable
         screens = re.findall(r"^  (\w+): \{ name: '([^']+)'", js, re.M)
         about = js[js.index("const ABOUT = {"):js.index("let loaded = 0")]
         guide = (ui / "guide.html").read_text(encoding="utf-8")

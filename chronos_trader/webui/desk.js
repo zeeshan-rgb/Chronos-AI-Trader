@@ -817,7 +817,16 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', e => { if (e.target.id === 'x-c' && cur) draw(); });
 
 /* ---------------- tabs ---------------- */
-let cur = '', timer = null, turn = 0;
+let cur = '', timer = null, turn = 0, more = false;
+/* the everyday screens, in this order; every other one is under "More" */
+const MAIN = ['portfolio', 'money', 'journal', 'alerts', 'time', 'research', 'strategies', 'system'];
+const REST = Object.keys(S).filter(k => !MAIN.includes(k));
+function menu() {
+  /* the open screen stays visible in the menu, even when it belongs under "More" */
+  document.querySelectorAll('#desknav .rest').forEach(b => { b.hidden = !more && b.dataset.tab !== cur; });
+  $('more').firstChild.textContent = more ? 'Less' : 'More';
+  $('more').setAttribute('aria-expanded', more);
+}
 function show(id) {
   const was = cur;
   cur = S[id] ? id : '';
@@ -826,6 +835,7 @@ function show(id) {
   document.querySelectorAll('#desknav [data-tab]').forEach(b => {
     b.classList.toggle('on', b.dataset.tab === cur);
     b.setAttribute('aria-pressed', b.dataset.tab === cur); });
+  menu();
   clearInterval(timer);
   traceOut = ''; issues = null;
   if (location.hash.slice(1) !== cur) history.replaceState(null, '', '#' + cur);
@@ -857,6 +867,7 @@ async function overview() {
     const o = await api('overview'), s = o.safety, set = (k, n) => {
       const b = document.querySelector(`[data-tab="${k}"] .n`); if (b) b.textContent = n || ''; };
     set('candidates', o.candidates.confirmed); set('approval', o.waiting_orders); set('alerts', o.alerts_unread);
+    $('more').querySelector('.n').textContent = o.waiting_orders ? `${o.waiting_orders} to approve` : '';
     const m = $('mode');
     m.className = s.killed ? 'halt' : '';
     m.textContent = s.killed ? `HALTED: ${s.killed}` : s.live_allowed ? 'REAL MONEY ALLOWED'
@@ -868,10 +879,14 @@ async function overview() {
 }
 window.desk = { show, ticket: id => { picked = id; show('approval'); } };
 
-$('desknav').innerHTML = put(h`<button data-tab="">Terminal</button>${Object.entries(S).map(([k, s]) =>
-  h`<button data-tab="${k}">${s.name}<span class="n"></span></button>`)}
+$('desknav').innerHTML = put(h`<button data-tab="">Terminal</button>${[...MAIN, ...REST].map(k =>
+  h`<button data-tab="${k}" class="${MAIN.includes(k) ? '' : 'rest'}">${S[k].name}<span class="n"></span></button>`)}
+  <button id="more" aria-expanded="false">More<span class="n"></span></button>
   <span class="right"><span id="mode">…</span><span id="halt"></span></span>`);
-$('desknav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
+menu();
+$('desknav').addEventListener('click', e => {
+  if (e.target.closest('#more')) { more = !more; return menu(); }
+  const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
 overview();
 setInterval(() => { if (!document.hidden) overview(); }, 5000);
 window.addEventListener('hashchange', () => show(location.hash.slice(1)));

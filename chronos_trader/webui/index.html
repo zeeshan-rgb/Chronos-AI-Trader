@@ -126,7 +126,7 @@ button.danger{background:#2b0f16;border-color:var(--red);color:var(--red)}
 .mwrow .px.flash-up{color:var(--green)!important}
 .mwrow .px.flash-down{color:var(--red)!important}
 .mwrow .chg{width:58px;text-align:right;font-size:10px}
-.mwrow .cbtn{font-size:9px;padding:1px 6px;border:1px solid var(--border2);
+.mwrow .cbtn{white-space:nowrap;font-size:9px;padding:1px 6px;border:1px solid var(--border2);
   border-radius:2px;color:var(--cyan)}
 .mwsec{font-size:9px;color:var(--gold);letter-spacing:2px;padding:5px 2px 2px;
   text-transform:uppercase;border-bottom:1px solid var(--border)}
@@ -459,11 +459,12 @@ function drawTrades(p){
 /* ================= status + panels ================= */
 async function refreshStatus(){
   try{
-    const [s,sig,jrn,act,an,mkt]=await Promise.all([
+    let [s,sig,jrn,act,an,mkt]=await Promise.all([
       jget('/api/status'),jget('/api/signals'),jget('/api/journal'),
       jget('/api/activity'),jget('/api/analysis?brief=1'),jget('/api/market')]);
+    if(s.auto_account==='mt5')jrn=mt5Journal((await jget('/api/v2/overview')).mt5.results);
     /* pack for panes */
-    STATUS={...s,journal:jrn.journal,markets:act.markets,
+    STATUS={...s,journal:jrn.journal.filter(t=>t.opened_at&&t.closed_at),markets:act.markets,
       market_map:Object.fromEntries((mkt.market||[]).map(m=>[m.symbol,m])),
       analysis:Object.fromEntries(Object.entries(an.analysis||{}).map(
         ([k,v])=>[k,{dir:v.verdict.direction,conf:v.verdict.confidence}]))};
@@ -577,16 +578,26 @@ async function closeMt5(id){if(!confirm('Close this MT5 position at the market p
 async function closePos(id){const r=await jpost('/api/close/'+encodeURIComponent(id));
   toast(r.closed?'position closed':'❌ could not close: it may already be closed');refreshStatus();}
 
+/* finished MT5 trades in the shape of the journal; the old paper trades are not shown then */
+function mt5Journal(r){
+  const known=r.closed-r.unknown,held=t=>{const m=Math.round((t.closed_at-t.opened_at)/60);
+    return m>=60?`${Math.floor(m/60)}h ${m%60}m`:m+'m';};
+  return {stats:{total:r.closed,wins:r.won,losses:known-r.won,win_rate:known?Math.round(100*r.won/known):0,total_pnl:r.pnl},
+    journal:r.trades.map(t=>({symbol:t.symbol,side:t.side,pnl:t.pnl,r_multiple:t.r,outcome:t.pnl>0?'WIN':'LOSS',
+      entry_price:t.entry,exit_price:t.price,opened_at:t.opened_at,closed_at:t.closed_at,
+      close_reason:t.reason||'closed',close_explanation:'',held_human:t.opened_at&&t.closed_at?held(t):'',
+      placed_by:t.auto?'auto':'you'}))};
+}
 function renderJournal(jrn){
   const st=jrn.stats;
   $('jrnStats').textContent=st.total?`${st.total} · ${st.wins}W/${st.losses}L (${st.win_rate}%) · ${st.total_pnl>=0?'+':''}${st.total_pnl}`:'none yet';
   $('journal').innerHTML=jrn.journal.slice(0,25).map(t=>`
     <div class="jrow" title="${esc(t.close_explanation)}">
-      ${t.outcome==='WIN'?'✅':'❌'} <b>${t.symbol}</b> ${t.side}
-      <span class="${t.pnl>=0?'up':'down'}">${t.pnl>=0?'+':''}${t.pnl}</span>
+      ${t.pnl==null?'❔':t.outcome==='WIN'?'✅':'❌'} <b>${t.symbol}</b> ${t.side}
+      <span class="${t.pnl>=0?'up':'down'}">${t.pnl==null?'result not known':(t.pnl>=0?'+':'')+t.pnl}</span>
       <span class="dim">(${t.r_multiple!=null?t.r_multiple+'R':'--'})</span>
       <span style="float:right" class="dim">${esc(t.close_reason)} · ${esc(t.held_human)}</span><br>
-      <span class="dim" style="font-size:9px">in ${fmt(t.entry_price)} → out ${fmt(t.exit_price)} · TP ${fmt(t.tp)} · SL ${fmt(t.initial_sl)} · ${esc(t.placed_by)}</span>
+      <span class="dim" style="font-size:9px">in ${fmt(t.entry_price)} → out ${fmt(t.exit_price)} · ${t.tp?`TP ${fmt(t.tp)} · SL ${fmt(t.initial_sl)} · `:''}${esc(t.placed_by)}</span>
     </div>`).join('')||'<span class="dim">closed trades appear here with entry, TP, SL, exit and WHY they closed</span>';
 }
 
@@ -716,7 +727,7 @@ function renderMarketWatch(){
         ${an?`<span class="badge ${an.dir==='UP'?'buy':'sell'}">${an.dir} ${Math.round(an.conf)}</span>`:''}
         <span class="px" id="mw-${a.symbol}">${px}</span>
         <span class="chg ${chg>=0?'up':'down'}">${chg>=0?'+':''}${(chg||0).toFixed(2)}%</span>
-        <span class="cbtn">📈 CHART</span>
+        <button class="cbtn" onclick="openViewer('${a.symbol}')">📈 CHART</button>
       </div>`;
     }
   }

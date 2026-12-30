@@ -3,6 +3,15 @@
 Newest first. Commits are on `main` at
 https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
+## 2026-12-31
+
+- Shorter menu: the everyday screens are shown, and the other 14 are under "More". Nothing was
+  removed, and links to every screen still work.
+- The CHART button in the market list opens the chart. It only looked like a button; only the
+  market's name could be clicked.
+- With `AUTO_ACCOUNT=mt5` the Terminal's small journal and the marks on the charts show the
+  finished MT5 trades, not the old paper ones.
+
 ## 2026-12-30
 
 - Automatic trades can go to the MT5 demo account: `AUTO_ACCOUNT=mt5` in `.env` (default

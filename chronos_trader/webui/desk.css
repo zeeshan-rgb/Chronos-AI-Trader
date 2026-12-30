@@ -1,6 +1,7 @@
 /* The trading desk: extra sections in the terminal's own look. */
 #desknav{display:flex;flex-wrap:wrap;gap:4px;padding:6px 8px 0;align-items:center}
 #desknav button{padding:4px 9px;font-size:10px;letter-spacing:.5px;color:var(--dim2)}
+#desknav button[hidden]{display:none}
 #desknav button.on{background:#0b2d46;border-color:var(--cyan);color:var(--cyan)}
 #desknav .n{color:var(--gold);margin-left:4px}
 #desknav .right{margin-left:auto;display:flex;gap:6px;align-items:center}
