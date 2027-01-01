@@ -154,6 +154,23 @@ class Auto(unittest.TestCase):
         self.assertEqual(self.g.order(o["id"])["close_reason"], "Setup invalidated")
         self.assertEqual(self.g.mt5_commands()[0]["action"], "CLOSE")
 
+    def test_a_close_the_broker_refuses_is_not_asked_all_the_time(self):
+        o = self.opened()
+        self.g.close_mt5(o["id"])
+        t0 = time.time()
+        asked = [s for s in range(0, 300, 3)
+                 if any(c["action"] == "CLOSE" for c in self.at(t0 + s))]
+        self.assertEqual(asked[:3], [0, 3, 6])                       # quick at first
+        self.assertEqual(asked[3:], [66, 126, 186, 246])             # then once a minute
+        told = [a for a in self.p.alerts.list(50) if "has not closed" in a["message"]]
+        self.assertEqual(len(told), 1)
+        self.assertEqual(self.g.order(o["id"])["state"], "filled")   # open until MT5 says so
+
+    def at(self, now):
+        with mock.patch("chronos_trader.core.gateway.time.time", return_value=now):
+            self.hold(self.g.order(self.g.orders(("filled",), 1, "mt5")[0]["id"]), 100.0)
+            return self.g.mt5_commands()
+
     def test_a_loss_counts_once_for_the_safety_rules(self):
         o = self.opened()
         with self.p.store.db() as c:

@@ -16,6 +16,7 @@ from . import exits
 
 MIN_BRIDGE = 220            # the first bridge that can close a part and move a stop
 AGAIN = 15                  # seconds before a change that did not happen is asked again
+CLOSE_AGAIN = 60     # a close the broker refuses, as in a shut market: ask once a minute after the first tries
 TELL_AFTER = 5              # tries before you are told
 
 

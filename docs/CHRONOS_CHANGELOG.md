@@ -3,6 +3,11 @@
 Newest first. Commits are on `main` at
 https://github.com/zeeshan-rgb/Chronos-AI-Trader.
 
+## 2027-01-02
+
+- A close that the broker refuses (a shut market has no prices) is asked again once a minute
+  after three quick tries, not every three seconds, and an alert says so once.
+
 ## 2026-12-31
 
 - Shorter menu: the everyday screens are shown, and the other 14 are under "More". Nothing was

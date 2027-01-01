@@ -157,6 +157,7 @@ class Gateway:
         self.engine, self.store, self.alerts = engine, store, alerts
         self.adapters = {"paper": PaperAdapter(engine), "mt5": MT5Adapter(store)}
         self.mt5_held = set()        # markets with an MT5 position, from the last report
+        self._closes = {}            # how often MT5 was asked to close an order
 
     # ------------------------------------------------------- kill switch
     def killed(self):
@@ -724,6 +725,22 @@ class Gateway:
                              "at MT5's Experts tab.", "critical", o["symbol"], o["trace_id"])
         return want
 
+    def _ask_close(self, o, now):
+        """Is it time to ask for this close (again)? Three quick tries, then once a minute
+        until it is closed: a broker without prices refuses each one."""
+        since, n, ts = self._closes.get(o["id"], (None, 0, 0.0))
+        if since != o["close_requested"]:
+            n, ts = 0, 0.0
+        if n >= 3 and now - ts < mt5_auto.CLOSE_AGAIN:
+            return False
+        self._closes[o["id"]] = (o["close_requested"], n + 1, now)
+        if n + 1 == mt5_auto.TELL_AFTER:
+            self.alerts.ring("reconcile", f"{o['id']}:close:{o['close_requested']}",
+                             f"{o['symbol']}: MT5 has not closed this trade yet. The market may be "
+                             "shut; Chronos keeps asking once a minute.", "warn",
+                             o["symbol"], o["trace_id"])
+        return True
+
     def _mt5_lesson(self, o, pnl):
         """A finished automatic MT5 trade counts for the losing-streak rules."""
         e = self.engine
@@ -743,6 +760,8 @@ class Gateway:
         if acct["ready"]:
             for o in self.orders(("filled",), adapter="mt5"):
                 if o.get("close_requested"):
+                    if not self._ask_close(o, now):
+                        continue
                     out.append({"id": o["id"], "action": "CLOSE", "symbol": o["symbol"],
                                 "ticket": str((o.get("result") or {}).get("broker_ref") or "")})
                 elif o.get("track"):
